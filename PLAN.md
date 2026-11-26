@@ -12,25 +12,23 @@ A Claude character that lives on a real iPhone (iOS 27, no jailbreak). It is off
 
 ## Where step 1 stands
 
-Built and running in the iPhone simulator: the app, the animated character drawn into a video layer, the floating-window controller, and the lab (window watcher, touch tap on system-hosted windows, instance-variable differ, class dumper).
+The floating window runs. On the iPad simulator the character floats over the home screen in a 160x160 Picture in Picture window, follows a drag the system drives, and lands back when stopped. The app, the animated character drawn into a video layer, the floating-window controller, and the lab (window watcher, touch tap, instance-variable differ, class dumper, hardware-event reader) are all in place.
 
-Not yet run: the floating window itself. The iPhone simulator reports Picture in Picture as unsupported, so this needs the iPad simulator or the phone. The phone is on iOS 27 and the Mac has Xcode 26.6, so check that Xcode can install to it.
+The app reaches the system's own objects for the floating window through the controller: `controller.platformAdapter.pegasusProxy` is the `PGPictureInPictureProxy`, and from it `_contentWindow` is the live floating `UIWindow` (160x160), `_viewController` the `AVPictureInPictureViewController`, `_requestedWindowScene` a separate `UIWindowScene` with role `PGPictureInPictureSceneSessionRole`. The lab watches `_contentWindow` and dumps its scene settings each frame.
 
-Found in the system's Picture in Picture framework (`research/pegasus-classdump-ios26.5-sim.txt`):
+How the system shares the drop point, from the disassembly of `-[PGLayerHostView _manageSharingOfTouchesBetweenClientAndHostContext]`:
 
-- `PGLayerHostView` has `_manageSharingOfTouchesBetweenClientAndHostContext` and holds a `BKSTouchDeliveryPolicyAssertion`. The system can deliver touches on the floating window to both itself and the app. If the app receives them, the hardware event behind each touch carries the finger's position on the display, which gives the exact drop point at the moment the finger lifts.
-- `_UIHostedWindow`, the class of the floating window in the app's process, has `_usesWindowServerHitTesting` and its own `hitTest:withEvent:`.
-- `PGPictureInPictureProxy` (app side) receives `actionButtonTapped` and `handleCommand:`, and accepts `setMenuItems:` with `PGMenuItem(title, symbolName, action)`. That is a tap callback and app-defined menu entries on the floating window.
-- There is a micro mode: `PGMicroPIPButtonView`, `_canBeShownInMicroPIPMode`, `supportsMicroPIP`, `canStartMicroPIP`. It is a much smaller floating window that behaves as a button.
-- `PGBackgroundPIPAuthorization` and `_startBackgroundPIPWhilePrewarmingIfNeeded` start the floating window while the app is in the background, tied to an activity session. This is the route for the Control Center switch to work without opening the app.
-- The proxy holds no position for the floating window. `_UIHostedWindowHostingHandle` carries only the app's own layer frame and transform.
+- It runs on its own from `setHostedWindowHostingHandle:` and `didMoveToWindow`, with no flag for the app to set. It builds a `BKSTouchDeliveryPolicyAssertion` from `+[BKSTouchDeliveryPolicy policyRequiringSharingOfTouchesDeliveredToChildContextId:withHostContextId:]` (child is the hosting handle's `contextID`, host is the window's `_contextId`), takes the assertion's `endpoint`, and registers it with the BackBoard touch-delivery server over IPC (`ipc_addPolicy:`). This is the path that can deliver a touch on the floating window to the app process, where the hardware event behind it carries the finger's display position.
+- `-[PGPictureInPictureViewController setSceneView:]` calls `setAllowsHitTesting:` with 0 on the hosted content layer, so the system's own content does not swallow touches ahead of that sharing path.
+
+What the simulator showed: the floating window works, the object graph is confirmed, but no touch reached the app (zero `sendEvent`, `probe`, `hardware`, or `DROP` lines), and `_contentWindow` kept its own 160x160 frame the whole drag. The BackBoard touch-delivery server that `ipc_addPolicy:` talks to does not route to the app process on the simulator. This needs the phone to exercise.
 
 Next, in order:
 
-1. Disassemble `-[PGLayerHostView _manageSharingOfTouchesBetweenClientAndHostContext]` in the simulator runtime's `Pegasus` binary to see what turns touch sharing on (content type, micro mode, or a property the app sets).
-2. Add to the lab: finger position from the hardware event (`-[UIEvent _hidEvent]`, digitizer X and Y as fractions of the display), menu items, the action button and micro mode.
-3. Run on a target with Picture in Picture, drag the window, and read `lab.log` for touches and for any value that follows the window.
-4. If no touches arrive in any mode, read the window's frame from the system accessibility tree with the automation layer from step 4.
+1. Build and install to the phone (iPhone 16 Pro, iOS 27). Check Xcode 26.6 can install to it; the phone was paired but reported unavailable, so re-pair and enable Developer Mode first.
+2. On the phone, start the floating window, drag it, and read `lab.log` for `DROP` and `hardware` lines. If the shared touch arrives, the digitizer X and Y give the drop point.
+3. If no touch arrives on the phone either, read the window's frame from the system accessibility tree, through the automation layer built for step 4.
+4. Menu items, the action button and micro mode: the lab has buttons for them (`setMenuItems:`, `setStashed:`, capability report). Exercise them on the phone and keep what reports a usable signal.
 
 ## Layout
 

@@ -29,6 +29,61 @@ enum Introspector {
         return out
     }
 
+    /// Object held in the named instance variable, searching the class chain.
+    static func ivar(named name: String, of object: AnyObject) -> AnyObject? {
+        var current: AnyClass? = object_getClass(object)
+        while let cls = current {
+            if let ivar = class_getInstanceVariable(cls, name),
+                let type = ivar_getTypeEncoding(ivar), String(cString: type).hasPrefix("@")
+            {
+                return object_getIvar(object, ivar) as AnyObject?
+            }
+            current = class_getSuperclass(cls)
+        }
+        return nil
+    }
+
+    /// First object of the named class reachable from the root through
+    /// instance variables of followed classes.
+    static func find(className: String, from root: AnyObject, maxDepth: Int = 5) -> AnyObject? {
+        var seen = Set<ObjectIdentifier>()
+        return search(root, className: className, depth: maxDepth, seen: &seen)
+    }
+
+    private static func search(
+        _ object: AnyObject, className: String, depth: Int, seen: inout Set<ObjectIdentifier>
+    ) -> AnyObject? {
+        guard let objectClass = object_getClass(object) else { return nil }
+        if NSStringFromClass(objectClass) == className { return object }
+        let id = ObjectIdentifier(object)
+        guard depth > 0, !seen.contains(id), seen.count < 200 else { return nil }
+        seen.insert(id)
+
+        var current: AnyClass? = objectClass
+        while let cls = current, cls != NSObject.self {
+            var count: UInt32 = 0
+            if let ivars = class_copyIvarList(cls, &count) {
+                defer { free(ivars) }
+                for index in 0..<Int(count) {
+                    guard let typePtr = ivar_getTypeEncoding(ivars[index]) else { continue }
+                    let type = String(cString: typePtr)
+                    guard type.hasPrefix("@"), !type.hasPrefix("@?"),
+                        let value = object_getIvar(object, ivars[index]) as AnyObject?,
+                        let valueClass = object_getClass(value)
+                    else { continue }
+                    if NSStringFromClass(valueClass) == className { return value }
+                    if isFollowed(valueClass),
+                        let found = search(value, className: className, depth: depth - 1, seen: &seen)
+                    {
+                        return found
+                    }
+                }
+            }
+            current = class_getSuperclass(cls)
+        }
+        return nil
+    }
+
     private static func walk(
         _ object: AnyObject, path: String, depth: Int,
         out: inout [String: String], seen: inout Set<ObjectIdentifier>

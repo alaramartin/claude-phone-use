@@ -35,6 +35,15 @@ struct LabScreen: View {
             }
             .pickerStyle(.segmented)
 
+            HStack(spacing: 8) {
+                Button("Menu items") { character.installMenuItems() }
+                Button("Stash") { character.setStashed(true) }
+                Button("Unstash") { character.setStashed(false) }
+                Button("Report") { character.reportCapabilities() }
+            }
+            .buttonStyle(.bordered)
+            .font(.footnote)
+
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 2) {

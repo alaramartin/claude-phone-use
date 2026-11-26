@@ -1,17 +1,4 @@
-// Draft for App/Support. Not part of the build and never compiled.
-//
-// Reads the finger positions carried by the hardware event behind a UIEvent,
-// as fractions of the display (0...1 on each axis), builds system Picture in
-// Picture menu items, and sends private one-argument messages safely.
-//
-// Declarations for the header:
-//
-//   NSArray<NSValue *> *PUDisplayFractionsForEvent(UIEvent *event);
-//   NSString *PUDescribeHardwareEvent(UIEvent *event);
-//   id _Nullable PUMakePictureInPictureMenuItem(NSString *title, NSString *symbolName, void (^action)(void));
-//   BOOL PUSendObject(id receiver, NSString *selectorName, id _Nullable argument);
-//   BOOL PUSendBool(id receiver, NSString *selectorName, BOOL argument);
-//   BOOL PUSendInteger(id receiver, NSString *selectorName, NSInteger argument);
+#import "PUHardware.h"
 
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
@@ -32,7 +19,8 @@ static void *PUIOKitSymbol(const char *name) {
     dispatch_once(&once, ^{
         handle = dlopen("/System/Library/Frameworks/IOKit.framework/IOKit", RTLD_NOW);
     });
-    return handle ? dlsym(handle, name) : NULL;
+    void *symbol = handle ? dlsym(handle, name) : NULL;
+    return symbol ?: dlsym(RTLD_DEFAULT, name);
 }
 
 static PUHIDEventRef PUHardwareEvent(UIEvent *event) {
@@ -132,6 +120,18 @@ BOOL PUSendInteger(id receiver, NSString *selectorName, NSInteger argument) {
     @try {
         ((void (*)(id, SEL, NSInteger))objc_msgSend)(receiver, selector, argument);
         return YES;
+    } @catch (NSException *exception) {
+        return NO;
+    }
+}
+
+BOOL PUReadBool(id receiver, NSString *selectorName) {
+    SEL selector = NSSelectorFromString(selectorName);
+    if (![receiver respondsToSelector:selector]) {
+        return NO;
+    }
+    @try {
+        return ((BOOL (*)(id, SEL))objc_msgSend)(receiver, selector);
     } @catch (NSException *exception) {
         return NO;
     }

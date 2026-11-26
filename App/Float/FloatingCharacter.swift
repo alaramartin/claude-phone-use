@@ -78,6 +78,67 @@ final class FloatingCharacter: NSObject, ObservableObject {
         Lab.log("controlsStyle=\(controlsStyle)")
     }
 
+    // MARK: System window features
+
+    /// The system object that manages the floating window for this app.
+    var proxy: AnyObject? {
+        guard let controller else { return nil }
+        if let adapter = PUTryValueForKey(controller, "platformAdapter") as AnyObject?,
+            let proxy = PUTryValueForKey(adapter, "pegasusProxy") as AnyObject?
+        {
+            return proxy
+        }
+        return Introspector.find(className: "PGPictureInPictureProxy", from: controller)
+    }
+
+    /// Windows and view controllers the system holds for the floating window.
+    func reportWindows() {
+        for scene in UIApplication.shared.connectedScenes {
+            let windows = (scene as? UIWindowScene)?.windows ?? []
+            Lab.log("scene \(NSStringFromClass(type(of: scene))) role=\(scene.session.role.rawValue) state=\(scene.activationState.rawValue) windows=\(windows.map { "\(NSStringFromClass(type(of: $0))) \($0.frame) hidden=\($0.isHidden)" })")
+        }
+        if let all = PUTryValueForKey(UIWindow.self, "allWindowsIncludingInternalWindows:onlyVisibleWindows:") {
+            Lab.log("all windows \(all)")
+        }
+        guard let proxy else { return }
+        for key in ["hostedWindow", "contentWindow", "rootViewController", "viewController", "requestedWindowScene"] {
+            let value = Introspector.ivar(named: "_" + key, of: proxy)
+            Lab.log("proxy._\(key) = \(value.map { String(describing: $0) } ?? "nil")")
+        }
+        if let window = Introspector.ivar(named: "_hostedWindow", of: proxy) as? UIWindow {
+            WindowProbe.shared.watch(window)
+        }
+        if let window = Introspector.ivar(named: "_contentWindow", of: proxy) as? UIWindow {
+            WindowProbe.shared.watch(window)
+        }
+    }
+
+    func installMenuItems() {
+        guard let proxy else {
+            Lab.log("menu items: no proxy")
+            return
+        }
+        let entries = [("Ask Claude", "bubble.left.fill"), ("Send home", "arrow.down.right")]
+        let items = entries.compactMap { title, symbol in
+            PUMakePictureInPictureMenuItem(title, symbol) { Lab.log("menu item selected: \(title)") }
+        }
+        let sent = PUSendObject(proxy, "setMenuItems:", items as NSArray)
+        Lab.log("menu items built=\(items.count) sent=\(sent)")
+    }
+
+    func setStashed(_ stashed: Bool) {
+        guard let proxy else { return }
+        Lab.log("setStashed \(stashed) sent=\(PUSendBool(proxy, "setStashed:", stashed))")
+    }
+
+    func reportCapabilities() {
+        guard let proxy else {
+            Lab.log("capabilities: no proxy")
+            return
+        }
+        Lab.log("proxy \(NSStringFromClass(type(of: proxy))) microCapable=\(PUReadBool(proxy, "_canBeShownInMicroPIPMode")) active=\(PUReadBool(proxy, "isPictureInPictureActive")) possible=\(PUReadBool(proxy, "isPictureInPicturePossible"))")
+    }
+
     // MARK: Rendering
 
     private func startRendering() {
@@ -154,6 +215,8 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
         Lab.log("delegate didStart")
+        reportCapabilities()
+        reportWindows()
         DispatchQueue.main.async { self.isFloating = true }
     }
 

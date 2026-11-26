@@ -41,8 +41,21 @@ final class WindowProbe {
 
     private func windowAppeared(_ window: UIWindow) {
         Lab.log("window visible \(Self.name(window)) frame=\(window.frame) level=\(window.windowLevel.rawValue) scene=\(window.windowScene.map { NSStringFromClass(type(of: $0)) } ?? "nil")")
-        guard Self.isSystemHosted(window), !watched.contains(where: { $0 === window }) else { return }
+        guard Self.isSystemHosted(window) else { return }
+        watch(window)
+    }
+
+    private var forced: [ObjectIdentifier] = []
+
+    static func isWatched(_ window: UIWindow) -> Bool {
+        isSystemHosted(window) || shared.forced.contains(ObjectIdentifier(window))
+    }
+
+    func watch(_ window: UIWindow) {
+        guard !watched.contains(where: { $0 === window }) else { return }
         watched.append(window)
+        forced.append(ObjectIdentifier(window))
+        Lab.log("watching \(Self.name(window)) frame=\(window.frame) hidden=\(window.isHidden)")
 
         let probe = TouchProbeView(frame: window.bounds)
         probe.autoresizingMask = [.flexibleWidth, .flexibleHeight]
@@ -113,12 +126,24 @@ final class WindowProbe {
 
 extension UIWindow {
     @objc fileprivate func pu_sendEvent(_ event: UIEvent) {
-        if WindowProbe.isSystemHosted(self) {
+        if WindowProbe.isWatched(self) {
             let touches = event.allTouches ?? []
             let summary = touches.map { touch in
                 "phase=\(touch.phase.rawValue) inWindow=\(touch.location(in: self)) raw=\(touch.location(in: nil))"
             }
-            Lab.log("sendEvent \(WindowProbe.name(self)) type=\(event.type.rawValue) \(summary)")
+            let display = screen.bounds.size
+            let fingers = PUDisplayFractionsForEvent(event).map { value -> String in
+                let fraction = value.cgPointValue
+                return String(
+                    format: "(%.1f, %.1f)", Double(fraction.x * display.width), Double(fraction.y * display.height))
+            }
+            Lab.log("sendEvent \(WindowProbe.name(self)) type=\(event.type.rawValue) \(summary) fingerOnDisplay=\(fingers)")
+            if touches.contains(where: { $0.phase == .began || $0.phase == .ended || $0.phase == .cancelled }) {
+                Lab.log("hardware \(PUDescribeHardwareEvent(event))")
+            }
+            if touches.contains(where: { $0.phase == .ended }), let finger = fingers.last {
+                Lab.log("DROP \(finger)")
+            }
         }
         pu_sendEvent(event)
     }
