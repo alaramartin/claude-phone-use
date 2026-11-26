@@ -23,12 +23,16 @@ How the system shares the drop point, from the disassembly of `-[PGLayerHostView
 
 What the simulator showed: the floating window works, the object graph is confirmed, but no touch reached the app (zero `sendEvent`, `probe`, `hardware`, or `DROP` lines), and `_contentWindow` kept its own 160x160 frame the whole drag. The BackBoard touch-delivery server that `ipc_addPolicy:` talks to does not route to the app process on the simulator. This needs the phone to exercise.
 
+The floating window's content window is an ordinary `UIWindow` in the app's process, so any view added to it is drawn there. `CharacterView` draws the character in it with Core Animation. The video layer alone showed black in the simulator. With every app-side layer cleared (lab button "Clear"), the system still draws a dark rounded backing behind the content; the system side has `PGCABackdropLayerView.customBackgroundColor` and `PGMaterialView.backgroundColor`.
+
+On the phone (iPhone 16 Pro, iOS 27.2.1): Xcode 26.6 installs and launches the app, and the lab reports the floating window as supported and possible. `scripts/phone.sh` does the build, install, launch and log copy.
+
 Next, in order:
 
-1. Build and install to the phone (iPhone 16 Pro, iOS 27). Check Xcode 26.6 can install to it; the phone was paired but reported unavailable, so re-pair and enable Developer Mode first.
-2. On the phone, start the floating window, drag it, and read `lab.log` for `DROP` and `hardware` lines. If the shared touch arrives, the digitizer X and Y give the drop point.
-3. If no touch arrives on the phone either, read the window's frame from the system accessibility tree, through the automation layer built for step 4.
-4. Menu items, the action button and micro mode: the lab has buttons for them (`setMenuItems:`, `setStashed:`, capability report). Exercise them on the phone and keep what reports a usable signal.
+1. On the phone, start the floating window, drag it, tap it, and read `build/phone/lab.log` for `DROP`, `hardware` and `sendEvent` lines and for any value that follows the window.
+2. If no touch arrives on the phone either, read the window's frame from the system accessibility tree, through the automation layer built for step 4.
+3. Remove the dark backing so only the character shows.
+4. Menu items, the action button and micro mode: exercise the lab buttons on the phone and keep what reports a usable signal.
 
 ## Layout
 
