@@ -9,12 +9,12 @@ final class ScreenTracker: ObservableObject {
 
     @Published private(set) var isBroadcasting = false
     @Published private(set) var center: CGPoint?
+    @Published private(set) var drop: CGPoint?
 
     private var receivers: [ScreenLink.Receiver] = []
     private var pixelsPerPoint: CGFloat = UIScreen.main.scale
     private var path: [(time: TimeInterval, center: CGPoint)] = []
     private var restTimer: Timer?
-    private var lastRest: CGPoint?
 
     func start() {
         guard receivers.isEmpty else { return }
@@ -66,30 +66,46 @@ final class ScreenTracker: ObservableObject {
     }
 
     /// The window springs to a corner once the finger lifts. Walking back from
-    /// the resting point, the spring is the stretch where every frame is
-    /// closer to the resting point than the one before; it starts where the
-    /// finger let go.
+    /// the resting point, the spring is the last fast stretch, and the finger
+    /// let go at the slowest moment just before it.
     private func cameToRest() {
-        guard let rest = path.last?.center else { return }
-        if let lastRest, hypot(lastRest.x - rest.x, lastRest.y - rest.y) < 3 {
+        guard let rest = path.last else { return }
+        defer {
             path.removeAll()
-            path.append((CACurrentMediaTime(), rest))
+            path.append((CACurrentMediaTime(), rest.center))
+        }
+        let travelled = path.map { hypot($0.center.x - rest.center.x, $0.center.y - rest.center.y) }.max() ?? 0
+        guard travelled > 12 else { return }
+
+        let speeds = path.indices.map { index -> CGFloat in
+            var earlier = index
+            while earlier > 0, path[index].time - path[earlier].time < 0.05 { earlier -= 1 }
+            let elapsed = path[index].time - path[earlier].time
+            guard elapsed > 0 else { return 0 }
+            return hypot(path[index].center.x - path[earlier].center.x, path[index].center.y - path[earlier].center.y) / CGFloat(elapsed)
+        }
+
+        var index = path.count - 1
+        while index > 0, speeds[index] < 300 { index -= 1 }
+        guard index > 0 else {
+            Lab.log(String(format: "HOLD (%.1f, %.1f)", Double(rest.center.x), Double(rest.center.y)))
             return
         }
-        var index = path.count - 1
+        var slowest = index
+        var springPeak = speeds[index]
         while index > 0 {
-            let later = hypot(path[index].center.x - rest.x, path[index].center.y - rest.y)
-            let earlier = hypot(path[index - 1].center.x - rest.x, path[index - 1].center.y - rest.y)
-            if earlier + 0.5 < later { break }
+            if speeds[index] < speeds[slowest] { slowest = index }
+            springPeak = max(springPeak, speeds[index])
+            if speeds[index] > 1.5 * speeds[slowest] + 100, speeds[slowest] < 0.6 * springPeak { break }
             index -= 1
         }
-        let release = path[index].center
+        let release = path[slowest].center
+        let kind = speeds[slowest] > 250 ? "FLICK" : "DROP"
+        drop = kind == "DROP" ? release : nil
         Lab.log(String(
-            format: "REST (%.1f, %.1f) after %d samples, DROP (%.1f, %.1f)", Double(rest.x), Double(rest.y),
-            path.count, Double(release.x), Double(release.y)))
-        lastRest = rest
-        path.removeAll()
-        path.append((CACurrentMediaTime(), rest))
+            format: "%@ (%.1f, %.1f) at %.0f pt/s, landed (%.1f, %.1f), %d samples", kind,
+            Double(release.x), Double(release.y), Double(speeds[slowest]),
+            Double(rest.center.x), Double(rest.center.y), path.count))
     }
 }
 

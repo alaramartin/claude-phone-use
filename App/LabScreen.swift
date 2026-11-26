@@ -46,6 +46,12 @@ struct LabScreen: View {
                 BroadcastButton()
                     .frame(width: 44, height: 44)
                     .background(Color(.secondarySystemBackground), in: Circle())
+
+                if let drop = tracker.drop {
+                    Text("Last drop \(Int(drop.x)), \(Int(drop.y))")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
             }
 
             HStack(spacing: 8) {

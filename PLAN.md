@@ -25,17 +25,32 @@ What the simulator showed: the floating window works, the object graph is confir
 
 The floating window's content window is an ordinary `UIWindow` in the app's process, so any view added to it is drawn there. `CharacterView` draws the character in it with Core Animation. The video layer alone showed black in the simulator. With every app-side layer cleared (lab button "Clear"), the system still draws a dark rounded backing behind the content; the system side has `PGCABackdropLayerView.customBackgroundColor` and `PGMaterialView.backgroundColor`.
 
-On the phone (iPhone 16 Pro, iOS 27.2.1): Xcode 26.6 installs and launches the app, and the lab reports the floating window as supported and possible. `scripts/phone.sh` does the build, install, launch and log copy.
+On the phone (iPhone 16 Pro, iOS 27.2.1), with `scripts/phone.sh` doing the build, install, launch and log copy:
+
+- The floating window runs. It starts at 260 points square and sits at 124 points square over the home screen.
+- No touch on the floating window reaches the app, and no value the app can read follows the window while it is dragged. The content lives in a scene, and the system switches hit testing off on that scene's layer.
+- A tap on the floating window arrives as the `restoreUserInterface` delegate call, and the system then stops the floating window.
+- Screen tracking works. The broadcast extension receives 884x1920 frames (`420f`), finds the character's body colour in each one and sends its bounding box to the app, which logged 661 positions over a 30-second drag test with 4 short losses. The window rests with its centre at x 72.8 or 331.1 and y 125.5 or 682.1 on the home screen.
+- After the finger lifts, the system springs the window to the nearest corner. The drop point is taken as the slowest moment before that final spring. Replayed on the recorded path, this gives mid-screen points for the drags that paused and marks the ones thrown without a pause as flicks. It has not been checked against a known target.
+
+## Step 2 starts from these facts
+
+- The character can be drawn anywhere inside the floating window, and the drop point is known, but the system returns the window to a corner and delivers no touches to it.
+- The pill needs a place at the drop point that accepts taps and typing. Routes to test, in order: getting touches into the floating window through the hosted-window path that `PGLayerHostView` shares touches on; a system text prompt raised over the current app (an App Intent that asks for a value, or a notification with a text field); what iOS 27 adds for apps that draw over others.
+- The frame under the drop point comes from the same broadcast, captured once the window has moved to its corner.
 
 Next, in order:
 
-1. On the phone, start the floating window, drag it, tap it, and read `build/phone/lab.log` for `DROP`, `hardware` and `sendEvent` lines and for any value that follows the window.
-2. If no touch arrives on the phone either, read the window's frame from the system accessibility tree, through the automation layer built for step 4.
+1. Run the drop test with deliberate drops on known targets and compare the logged `DROP` points with them.
+2. Save the frame at the drop and crop it around the drop point (the app and the extension share a container).
 3. Remove the dark backing so only the character shows.
-4. Menu items, the action button and micro mode: exercise the lab buttons on the phone and keep what reports a usable signal.
+4. Start the pill, on the first route above that works.
 
 ## Layout
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`.
 - `App/Float` draws the character and runs the floating window.
-- `App/Lab` records what the phone exposes about the floating window and writes it to `Documents/lab.log` in the app's container.
+- `App/Lab` records what the phone exposes about the floating window and writes it to `Documents/lab.log` in the app's container. It also follows the character's position from the screen broadcast.
+- `Broadcast` is the screen broadcast extension that finds the character in each frame of the display.
+- `Shared` is the channel the extension and the app talk over.
+- `scripts/phone.sh` builds, installs and launches on the iPhone and copies the lab log back.
