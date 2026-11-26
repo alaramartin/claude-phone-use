@@ -27,5 +27,5 @@ In practice:
 - `xcodegen generate` creates `PhoneUse.xcodeproj` from `project.yml` (`brew install xcodegen`). The project file and `build/` are not tracked.
 - The iPhone simulator reports Picture in Picture as unsupported. The floating window needs the iPad simulator or the phone.
 - The lab writes `Documents/lab.log` and `Documents/classdump.txt` in the app's container. In a simulator, find the container with `xcrun simctl get_app_container <device> dev.alara.phoneuse data`.
-- The laptop has run low on memory. Disassemble single functions, not whole binaries with `otool -tV`.
+- Full disassembly of the simulator runtime's `Pegasus` binary is allowed. The laptop has run low on memory and disk, so check free memory and disk before starting it and watch them while it runs.
 - `research/drafts/` holds code that is not in the build.
