@@ -97,9 +97,6 @@ final class FloatingCharacter: NSObject, ObservableObject {
             let windows = (scene as? UIWindowScene)?.windows ?? []
             Lab.log("scene \(NSStringFromClass(type(of: scene))) role=\(scene.session.role.rawValue) state=\(scene.activationState.rawValue) windows=\(windows.map { "\(NSStringFromClass(type(of: $0))) \($0.frame) hidden=\($0.isHidden)" })")
         }
-        if let all = PUTryValueForKey(UIWindow.self, "allWindowsIncludingInternalWindows:onlyVisibleWindows:") {
-            Lab.log("all windows \(all)")
-        }
         guard let proxy else { return }
         for key in ["hostedWindow", "contentWindow", "rootViewController", "viewController", "requestedWindowScene"] {
             let value = Introspector.ivar(named: "_" + key, of: proxy)
@@ -109,6 +106,12 @@ final class FloatingCharacter: NSObject, ObservableObject {
             WindowProbe.shared.watch(window)
         }
         if let window = Introspector.ivar(named: "_contentWindow", of: proxy) as? UIWindow {
+            if !window.subviews.contains(where: { $0 is CharacterView }) {
+                let character = CharacterView(frame: window.bounds)
+                character.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                window.addSubview(character)
+                Lab.log("character view added to floating window")
+            }
             WindowProbe.shared.watch(window)
         }
     }
@@ -124,6 +127,40 @@ final class FloatingCharacter: NSObject, ObservableObject {
         }
         let sent = PUSendObject(proxy, "setMenuItems:", items as NSArray)
         Lab.log("menu items built=\(items.count) sent=\(sent)")
+    }
+
+    private var contentWindow: UIWindow? {
+        proxy.flatMap { Introspector.ivar(named: "_contentWindow", of: $0) as? UIWindow }
+    }
+
+    /// Removes every opaque backing from the floating window so only the
+    /// character's own pixels are drawn.
+    func setTransparent(_ transparent: Bool) {
+        guard let window = contentWindow else {
+            Lab.log("transparent: no floating window")
+            return
+        }
+        func describe(_ view: UIView, _ depth: Int) {
+            Lab.log("tree \(String(repeating: "  ", count: depth))\(NSStringFromClass(type(of: view))) \(view.frame) opaque=\(view.isOpaque) bg=\(view.backgroundColor.map { "\($0)" } ?? "nil") layer=\(NSStringFromClass(type(of: view.layer)))")
+            view.subviews.forEach { describe($0, depth + 1) }
+        }
+        describe(window, 0)
+        func clear(_ view: UIView) {
+            if let character = view as? CharacterView {
+                character.showsTile = !transparent
+                return
+            }
+            if view is TouchProbeView { return }
+            view.isOpaque = !transparent
+            view.backgroundColor = transparent ? .clear : .black
+            view.layer.isOpaque = !transparent
+            if view.layer is AVSampleBufferDisplayLayer || NSStringFromClass(type(of: view.layer)).contains("Video") {
+                view.layer.opacity = transparent ? 0 : 1
+            }
+            view.subviews.forEach(clear)
+        }
+        clear(window)
+        Lab.log("transparent=\(transparent)")
     }
 
     func setStashed(_ stashed: Bool) {

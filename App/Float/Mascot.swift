@@ -12,10 +12,14 @@ enum Mascot {
 
     private static let cycle = 9.0
 
-    static func draw(in ctx: CGContext, side: Int, time: Double) {
+    static func draw(in ctx: CGContext, side: Int, time: Double, tile: Bool = true) {
         let s = CGFloat(side)
-        ctx.setFillColor(tileColor)
-        ctx.fill(CGRect(x: 0, y: 0, width: s, height: s))
+        if tile {
+            ctx.setFillColor(tileColor)
+            ctx.fill(CGRect(x: 0, y: 0, width: s, height: s))
+        } else {
+            ctx.clear(CGRect(x: 0, y: 0, width: s, height: s))
+        }
 
         let cell = floor(s / 20)
         let quarter = cell / 4

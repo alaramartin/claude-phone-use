@@ -40,6 +40,8 @@ struct LabScreen: View {
                 Button("Stash") { character.setStashed(true) }
                 Button("Unstash") { character.setStashed(false) }
                 Button("Report") { character.reportCapabilities() }
+                Button("Clear") { character.setTransparent(true) }
+                Button("Tile") { character.setTransparent(false) }
             }
             .buttonStyle(.bordered)
             .font(.footnote)

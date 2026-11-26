@@ -26,5 +26,6 @@ In practice:
 
 - `xcodegen generate` creates `PhoneUse.xcodeproj` from `project.yml` (`brew install xcodegen`). The project file and `build/` are not tracked.
 - The iPhone simulator reports Picture in Picture as unsupported. The floating window needs the iPad simulator or the phone.
+- `scripts/phone.sh` builds a signed build, installs it on the iPhone, launches it and copies `lab.log` to `build/phone/lab.log` (`install`, `log` or `all`). The phone has to be plugged in, unlocked and paired (`xcrun devicectl manage pair --device <id>`), and the developer profile trusted in Settings, General, VPN & Device Management. The free-account profile lasts 7 days.
 - The lab writes `Documents/lab.log` and `Documents/classdump.txt` in the app's container. In a simulator, find the container with `xcrun simctl get_app_container <device> dev.alara.phoneuse data`.
 - Full disassembly of the simulator runtime's `Pegasus` binary is allowed. The laptop has run low on memory and disk, so check free memory and disk before starting it and watch them while it runs.
