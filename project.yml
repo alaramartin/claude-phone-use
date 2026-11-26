@@ -16,6 +16,9 @@ targets:
     platform: iOS
     sources:
       - App
+      - Shared
+    dependencies:
+      - target: PhoneUseBroadcast
     info:
       path: App/Info.plist
       properties:
@@ -30,4 +33,22 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse
         SWIFT_OBJC_BRIDGING_HEADER: App/Support/PhoneUse-Bridging-Header.h
         TARGETED_DEVICE_FAMILY: "1,2"
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+  PhoneUseBroadcast:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Broadcast
+      - Shared
+    info:
+      path: Broadcast/Info.plist
+      properties:
+        CFBundleDisplayName: Claude Phone
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
+          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse.broadcast
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"

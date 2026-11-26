@@ -5,6 +5,7 @@ import UIKit
 struct LabScreen: View {
     @ObservedObject private var character = FloatingCharacter.shared
     @ObservedObject private var lab = Lab.shared
+    @ObservedObject private var tracker = ScreenTracker.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -34,6 +35,14 @@ struct LabScreen: View {
                 Text("None").tag(2)
             }
             .pickerStyle(.segmented)
+
+            HStack(spacing: 8) {
+                BroadcastButton()
+                    .frame(width: 44, height: 44)
+                Text(tracker.isBroadcasting ? "Watching the screen" : "Start the screen broadcast to track the character")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
 
             HStack(spacing: 8) {
                 Button("Menu items") { character.installMenuItems() }
