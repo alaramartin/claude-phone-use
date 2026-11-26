@@ -93,13 +93,47 @@ final class ScreenTracker: ObservableObject {
     }
 }
 
-/// The system's button for starting and stopping the screen broadcast.
-struct BroadcastButton: UIViewRepresentable {
-    func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
+/// Holds the system's control for starting and stopping the screen
+/// broadcast, and presses it on request.
+final class BroadcastControl {
+    static let shared = BroadcastControl()
+
+    let picker: RPSystemBroadcastPickerView = {
         let picker = RPSystemBroadcastPickerView(frame: CGRect(x: 0, y: 0, width: 44, height: 44))
         picker.preferredExtension = "dev.alara.phoneuse.broadcast"
         picker.showsMicrophoneButton = false
         return picker
+    }()
+
+    private var button: UIButton? {
+        picker.subviews.compactMap { $0 as? UIButton }.first
+    }
+
+    func tint(_ color: UIColor) {
+        picker.tintColor = color
+        guard let button else { return }
+        button.tintColor = color
+        if let image = button.image(for: .normal) ?? button.imageView?.image {
+            button.setImage(image.withRenderingMode(.alwaysTemplate), for: .normal)
+        }
+    }
+
+    func press() {
+        guard let button else {
+            Lab.log("broadcast control has no button; subviews=\(picker.subviews.map { NSStringFromClass(type(of: $0)) })")
+            return
+        }
+        Lab.log("broadcast control pressed")
+        button.sendActions(for: .touchDown)
+        button.sendActions(for: .touchUpInside)
+    }
+}
+
+/// Shows the system's broadcast control.
+struct BroadcastButton: UIViewRepresentable {
+    func makeUIView(context: Context) -> RPSystemBroadcastPickerView {
+        BroadcastControl.shared.tint(UIColor(cgColor: Mascot.bodyColor))
+        return BroadcastControl.shared.picker
     }
 
     func updateUIView(_ view: RPSystemBroadcastPickerView, context: Context) {}

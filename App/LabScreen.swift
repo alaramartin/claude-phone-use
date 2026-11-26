@@ -36,12 +36,16 @@ struct LabScreen: View {
             }
             .pickerStyle(.segmented)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
+                Button(tracker.isBroadcasting ? "Stop watching the screen" : "Watch the screen") {
+                    BroadcastControl.shared.press()
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(tracker.isBroadcasting ? .gray : Color(red: 0.851, green: 0.467, blue: 0.341))
+
                 BroadcastButton()
                     .frame(width: 44, height: 44)
-                Text(tracker.isBroadcasting ? "Watching the screen" : "Start the screen broadcast to track the character")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                    .background(Color(.secondarySystemBackground), in: Circle())
             }
 
             HStack(spacing: 8) {
