@@ -51,17 +51,24 @@ Confirmed on the phone:
 - **The window comes back smaller after being a pill.** A square window that was 124 points returned at 96 points after a 3:1 pill, so the frame shape steers the window's size. The lab's Shrink button feeds a 6:1 frame for a second to see how small the square gets.
 - System-driven moves (the window sliding when the app closes, or reshaping) looked like drops. A drop now counts only when the release point is more than 30 points from where the path began.
 
+- **A second phone run repeated both.** A drop at (207, 460) raised the prompt, "explain this" came back with the app in the background, and nine taps on the middle button each called the app. Taps are now limited to one every two seconds.
+- **The window's size is the user's.** After the 6:1 shrink test the square went to 63 points for a moment and then back to 279, the size it had before. The system returns to the size the user last pinched it to.
+- **Banners are hidden while the screen is shared.** With the broadcast running, prompts went straight to Notification Center. Settings, Notifications, Screen Sharing, Allow Notifications lets them show. The Mac also mirrors the phone's notifications unless Show on Mac is off for the app.
+
+Built, not yet run on the phone:
+
+- **Frames at each drop.** The extension keeps the last two seconds of the display as quarter-size images. On a drop it sends the app the frame from the release moment and a half-size frame of the screen as it is afterwards, over a local connection on port 47611. The app saves them as `Documents/drops/<n>-release.ppm` and `<n>-after.ppm`, and `scripts/phone.sh log` copies them to `build/phone/drops`. An app group for sharing files was refused by the free account's provisioning from the command line.
+
 Not yet answered:
 
 - A pill at the drop point itself. The window returns to a corner, so the pill opens there.
-- How small the square window can get, and whether one tap can reach the app without the system's buttons showing first.
+- Whether one tap can reach the app without the system's buttons showing first.
 
 Next, in order:
 
-1. On the phone: Shrink, and a tap through the system's button, then read the log.
-2. Save the frame at the drop and crop it around the drop point (the app and the extension share a container).
-3. Remove the dark backing so only the character shows.
-4. Check `DROP` points against known targets.
+1. On the phone: drop on a few recognisable things, then compare each `DROP` point with the saved release frame.
+2. Remove the dark backing so only the character shows.
+3. Crop the after-frame around the drop point for the model.
 
 ## Layout
 

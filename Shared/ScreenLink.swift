@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import notify
 
 /// Carries the character's position on the display from the screen broadcast
@@ -7,6 +8,11 @@ import notify
 enum ScreenLink {
     static let characterChannel = "dev.alara.phoneuse.character"
     static let screenChannel = "dev.alara.phoneuse.screen"
+    /// App to extension: save the frame from this moment (milliseconds on the
+    /// system clock) and the current frame.
+    static let captureChannel = "dev.alara.phoneuse.capture"
+    /// Port on this device where the app receives saved frames.
+    static let framePort: UInt16 = 47611
 
     /// Bounding box of the character in display pixels, plus a frame counter.
     struct Sighting: Equatable {
@@ -64,6 +70,72 @@ enum ScreenLink {
 
         deinit {
             notify_cancel(token)
+        }
+    }
+}
+
+/// One image sent from the extension to the app: a 16-byte header (kind,
+/// width, height, byte count, each a 32-bit little-endian number) followed by
+/// RGB pixels.
+enum FramePost {
+    static let release: UInt32 = 0
+    static let after: UInt32 = 1
+
+    static func send(kind: UInt32, width: Int, height: Int, pixels: [UInt8]) {
+        var header = Data()
+        for value in [kind, UInt32(width), UInt32(height), UInt32(pixels.count)] {
+            withUnsafeBytes(of: value.littleEndian) { header.append(contentsOf: $0) }
+        }
+        let connection = NWConnection(
+            host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: ScreenLink.framePort)!, using: .tcp)
+        connection.start(queue: .global())
+        connection.send(content: header + Data(pixels), completion: .contentProcessed { _ in
+            connection.cancel()
+        })
+    }
+}
+
+/// Receives images posted by the extension.
+final class FrameInbox {
+    private var listener: NWListener?
+    private let handler: (UInt32, Int, Int, Data) -> Void
+
+    init(handler: @escaping (UInt32, Int, Int, Data) -> Void) {
+        self.handler = handler
+    }
+
+    func start() throws {
+        let parameters = NWParameters.tcp
+        parameters.requiredInterfaceType = .loopback
+        parameters.allowLocalEndpointReuse = true
+        let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: ScreenLink.framePort)!)
+        listener.newConnectionHandler = { [weak self] connection in
+            connection.start(queue: .global())
+            self?.read(connection, collected: Data())
+        }
+        listener.start(queue: .global())
+        self.listener = listener
+    }
+
+    private func read(_ connection: NWConnection, collected: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { [weak self] data, _, complete, error in
+            var collected = collected
+            if let data { collected.append(data) }
+            if collected.count >= 16 {
+                let fields = (0..<4).map { index in
+                    collected.subdata(in: index * 4..<index * 4 + 4).withUnsafeBytes { UInt32(littleEndian: $0.loadUnaligned(as: UInt32.self)) }
+                }
+                if collected.count >= 16 + Int(fields[3]) {
+                    self?.handler(fields[0], Int(fields[1]), Int(fields[2]), collected.subdata(in: 16..<16 + Int(fields[3])))
+                    connection.cancel()
+                    return
+                }
+            }
+            if complete || error != nil {
+                connection.cancel()
+                return
+            }
+            self?.read(connection, collected: collected)
         }
     }
 }

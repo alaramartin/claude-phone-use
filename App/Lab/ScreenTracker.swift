@@ -15,6 +15,9 @@ final class ScreenTracker: ObservableObject {
     private var pixelsPerPoint: CGFloat = UIScreen.main.scale
     private var path: [(time: TimeInterval, center: CGPoint)] = []
     private var restTimer: Timer?
+    private let capture = ScreenLink.Sender(channel: ScreenLink.captureChannel)
+    private var drops = 0
+    private var inbox: FrameInbox?
 
     func start() {
         guard receivers.isEmpty else { return }
@@ -24,6 +27,32 @@ final class ScreenTracker: ObservableObject {
         receivers.append(ScreenLink.Receiver(channel: ScreenLink.characterChannel) { [weak self] value in
             self?.characterMoved(ScreenLink.Sighting(packed: value))
         })
+        let inbox = FrameInbox { [weak self] kind, width, height, pixels in
+            DispatchQueue.main.async { self?.frameArrived(kind: kind, width: width, height: height, pixels: pixels) }
+        }
+        do {
+            try inbox.start()
+            self.inbox = inbox
+        } catch {
+            Lab.log("frame inbox failed to start: \(error)")
+        }
+    }
+
+    /// Saves a frame the extension sent for the latest drop as a PPM image
+    /// in the app's documents.
+    private func frameArrived(kind: UInt32, width: Int, height: Int, pixels: Data) {
+        let files = FileManager.default
+        let folder = files.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("drops")
+        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
+        let name = "\(drops)-\(kind == FramePost.release ? "release" : "after").ppm"
+        var data = Data("P6\n\(width) \(height)\n255\n".utf8)
+        data.append(pixels)
+        do {
+            try data.write(to: folder.appendingPathComponent(name), options: .atomic)
+            Lab.log("drop frame saved drops/\(name) \(width)x\(height)")
+        } catch {
+            Lab.log("drop frame not saved: \(error.localizedDescription)")
+        }
     }
 
     private func screenChanged(_ value: UInt64) {
@@ -107,6 +136,11 @@ final class ScreenTracker: ObservableObject {
         }
         let kind = speeds[slowest] > 250 ? "FLICK" : "DROP"
         drop = kind == "DROP" ? release : nil
+        if kind == "DROP" {
+            drops += 1
+            Lab.log("drop \(drops) requested frames")
+            capture.send(UInt64(path[slowest].time * 1000))
+        }
         if kind == "DROP", UIApplication.shared.applicationState != .active {
             AskPrompt.shared.ask(about: release)
         }

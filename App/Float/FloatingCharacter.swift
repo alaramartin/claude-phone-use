@@ -21,6 +21,7 @@ final class FloatingCharacter: NSObject, ObservableObject {
     private var frameWidth = 240
     private weak var content: FloatingContentView?
     private var messageTimer: Timer?
+    private var lastTap: TimeInterval = 0
     private let framesPerSecond = 12
     private let renderQueue = DispatchQueue(label: "phoneuse.render")
     private var timer: DispatchSourceTimer?
@@ -331,6 +332,9 @@ extension FloatingCharacter: AVPictureInPictureSampleBufferPlaybackDelegate {
     func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {
         Lab.log("delegate setPlaying \(playing)")
         DispatchQueue.main.async {
+            let now = CACurrentMediaTime()
+            guard now - self.lastTap > 2 else { return }
+            self.lastTap = now
             Lab.log("TAP on the floating window's button")
             AskPrompt.shared.ask(about: ScreenTracker.shared.center ?? .zero)
         }
