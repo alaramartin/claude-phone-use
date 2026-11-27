@@ -123,7 +123,13 @@ Alara's requirement, restated 2026-11-26: a tap must not open the app. The chat 
 - `SBSKeyboardFocusService` in SpringBoardServices has `requestKeyboardFocusForSceneIdentity:processID:completion:`. The app calls it for the floating window's scene (`PURequestKeyboardFocus`). It answers the same way for the floating window's scene as for the app's main scene on screen. In the simulator still no keyboard and no keys. The simulator routes keys from the Mac's keyboard, so the phone is the test.
 - The pill opens with the field focused and the request made, and listens at the same time. Spoken words fill the field; the first typed key stops the microphone; return sends.
 
-Not yet run on the phone: whether the keyboard comes up.
+Run on the phone: the field became first responder, the focus request was answered, and no keyboard came up. Failed.
+
+Most likely cause, not verified: on iPhone the keyboard is drawn by the app that has it, inside that app's own scene. The floating window's scene is the size of the window and takes no touches, so a keyboard for it has nowhere to appear.
+
+**Next route for typing over the app: an expanded notification as the chat.** A notification content extension is a view the app draws inside an expanded notification, over whatever app is in front. It takes touches (`UNNotificationExtensionUserInteractionEnabled`), can hold a text field with the real keyboard, and can show the reply in place. What it needs from the user is the pull or hold that expands the banner. The automation layer of step 4 can make that gesture itself, so the chat would open on its own. The same layer reads the accessibility tree, which gives the character's position and what is under it without screen sharing.
+
+The pill opens as soon as the window springs away after a hold, without waiting for it to reach the edge.
 
 Open, in Alara's order of priority:
 

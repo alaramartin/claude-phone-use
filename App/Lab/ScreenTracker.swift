@@ -117,6 +117,20 @@ final class ScreenTracker: ObservableObject {
         path.append((now, point))
         if path.count > 600 { path.removeFirst(path.count - 600) }
 
+        // After a hold, the window leaving fast is the system springing it to
+        // an edge, which means the finger has lifted. The drop is known then,
+        // without waiting for the window to arrive.
+        if let held, now - held.time < 20, path.count >= 3 {
+            let earlier = path[path.count - 3]
+            let elapsed = max(now - earlier.time, 0.001)
+            let speed = hypot(point.x - earlier.center.x, point.y - earlier.center.y) / CGFloat(elapsed)
+            if speed > 600, hypot(point.x - held.point.x, point.y - held.point.y) > 40 {
+                self.held = nil
+                quietUntil = now + 1.2
+                dropped(at: held.point, landed: point, how: "after a hold, on the way to the edge")
+            }
+        }
+
         restTimer?.invalidate()
         restTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
             self?.cameToRest()
