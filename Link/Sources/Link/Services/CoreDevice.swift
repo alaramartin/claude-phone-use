@@ -52,9 +52,14 @@ public struct CoreDeviceRequest {
     public var deviceIdentifier: String
     public var invocationIdentifier: String
 
-    public init(feature: String, input: XPCDict = [:], deviceIdentifier: String = UUID().uuidString, invocationIdentifier: String = UUID().uuidString) {
+    /// The action identifier some features also take.
+    public var action: String?
+
+    public init(feature: String, input: XPCDict = [:], action: String? = nil, deviceIdentifier: String = UUID().uuidString,
+                invocationIdentifier: String = UUID().uuidString) {
         self.feature = feature
         self.input = input
+        self.action = action
         self.deviceIdentifier = deviceIdentifier
         self.invocationIdentifier = invocationIdentifier
     }
@@ -69,6 +74,12 @@ public struct CoreDeviceRequest {
     }
 
     public var dictionary: XPCDict {
+        var d = envelope
+        if let action { d["CoreDevice.actionIdentifier"] = .string(action) }
+        return d
+    }
+
+    private var envelope: XPCDict {
         [
             "CoreDevice.CoreDeviceDDIProtocolVersion": .int64(Self.ddiProtocolVersion),
             "CoreDevice.action": .dictionary(XPCDict()),

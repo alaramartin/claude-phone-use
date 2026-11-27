@@ -17,12 +17,18 @@ public enum ServiceCommands {
         Tool.commands["hid-services"] = hidServices
         Tool.commands["ax-dump"] = axDump
         Tool.commands["display"] = display
+        Tool.commands["stream"] = stream
+        Tool.commands["media-info"] = mediaInfo
+        Tool.commands["shot"] = shot
+        Tool.commands["processes"] = processes
+        Tool.commands["ax-tree"] = axTree
     }
 
     struct Target {
         var host: String
         var rsdPort: UInt16
         var trace: Bool
+        var withStream: Bool
         var rest: [String]
         var options: [String: String]
 
@@ -43,11 +49,14 @@ public enum ServiceCommands {
         var options: [String: String] = [:]
         var rest: [String] = []
         var trace = false
+        var withStream = false
         var i = 0
         while i < arguments.count {
             let a = arguments[i]
             if a == "--trace" {
                 trace = true
+            } else if a == "--with-stream" {
+                withStream = true
             } else if a.hasPrefix("--"), i + 1 < arguments.count {
                 options[String(a.dropFirst(2))] = arguments[i + 1]
                 i += 1
@@ -62,7 +71,7 @@ public enum ServiceCommands {
             RSDCommands.usage("name the device with --host <tunnel address> --rsd <port>, or LINK_HOST and LINK_RSD_PORT (linktool find-rsd prints them)")
             return nil
         }
-        return Target(host: host, rsdPort: port, trace: trace, rest: rest, options: options)
+        return Target(host: host, rsdPort: port, trace: trace, withStream: withStream, rest: rest, options: options)
     }
 
     /// Runs `body` with the device's service list, keeping the RSD connection (and so the listed
@@ -329,57 +338,123 @@ public enum ServiceCommands {
         return options
     }
 
+    static func hexID(_ text: String?) -> UInt64? {
+        text.flatMap { UInt64($0.replacingOccurrences(of: "0x", with: ""), radix: 16) }
+    }
+
+    /// Opens a touch session for a command: `--route indigo` picks the Indigo service, `--with-stream`
+    /// runs the screen stream on a kernel UDP socket while the input is sent.
+    static func withTouch(_ target: Target, _ session: RSDSession, _ body: (TouchSession) async throws -> Void) async throws {
+        let route = TouchSession.Route(rawValue: target.options["route"] ?? "universalhid") ?? .universalHID
+        let host = target.host
+        let bind: DatagramBinder? = target.withStream ? { try KernelDatagramSocket.bind(toward: host) } : nil
+        let touch = try await TouchSession.open(session: session, deviceAddress: host, dial: target.dial, route: route, bind: bind, log: target.log)
+        do {
+            try await body(touch)
+            if let counts = await touch.streamCounts() {
+                print("stream: \(counts.rtpPackets) RTP packets, \(counts.rtpBytes) bytes, \(counts.frames) frames, \(counts.rtcpPackets) RTCP in, \(counts.reportsSent) reports out")
+            }
+            await touch.close()
+        } catch {
+            await touch.close()
+            throw error
+        }
+    }
+
     static func tap(_ arguments: [String]) async {
         await run(arguments) { target, session in
-            let info = session.info
-            let options = await sizedOptions(target, info, values: target.rest)
+            let options = await sizedOptions(target, session.info, values: target.rest)
             guard target.rest.count == 2, let (x, y) = point(target.rest[0], target.rest[1], options: options) else {
-                RSDCommands.usage("linktool tap <x> <y> [--size WxH] [--route indigo] [--service 0x101]")
+                RSDCommands.usage("linktool tap <x> <y> [--size WxH] [--route indigo] [--service 0x101] [--with-stream]")
                 return
             }
-            if target.options["route"] == "indigo" {
-                    let connection = try await DeviceService.connect(named: IndigoHIDService.serviceName, in: info, dial: target.dial, log: target.log)
-                try await IndigoHIDService(connection: connection).tap(x: x, y: y)
-                try await Task.sleep(nanoseconds: 200_000_000)
-                await connection.close()
-            } else {
-                let service = target.options["service"].flatMap { UInt64($0.replacingOccurrences(of: "0x", with: ""), radix: 16) } ?? UniversalHIDService.mainTouchscreenID
-                try await withUniversalHID(target, info) { try await $0.tap(x: x, y: y, serviceID: service) }
-            }
+            try await withTouch(target, session) { try await $0.tap(x: x, y: y, serviceID: hexID(target.options["service"]) ?? UniversalHIDService.mainTouchscreenID) }
             print(String(format: "tapped at %.4f, %.4f of the screen", x, y))
         }
     }
 
     static func swipe(_ arguments: [String]) async {
         await run(arguments) { target, session in
-            let info = session.info
-            let options = await sizedOptions(target, info, values: target.rest)
+            let options = await sizedOptions(target, session.info, values: target.rest)
             guard target.rest.count == 4, let a = point(target.rest[0], target.rest[1], options: options),
                   let b = point(target.rest[2], target.rest[3], options: options) else {
-                RSDCommands.usage("linktool swipe <x1> <y1> <x2> <y2> [--size WxH]")
+                RSDCommands.usage("linktool swipe <x1> <y1> <x2> <y2> [--size WxH] [--route indigo] [--with-stream]")
                 return
             }
-            try await withUniversalHID(target, info) { try await $0.swipe(from: a, to: b) }
+            try await withTouch(target, session) { try await $0.swipe(from: a, to: b) }
             print("swiped")
         }
     }
 
     static func type(_ arguments: [String]) async {
         await run(arguments) { target, session in
-            let info = session.info
             let text = target.rest.joined(separator: " ")
             guard !text.isEmpty else {
-                RSDCommands.usage("linktool type <text> [--service 0x200]")
+                RSDCommands.usage("linktool type <text> [--service 0x200] [--with-stream]")
                 return
             }
-            try await withUniversalHID(target, info) { hid in
-                var service = target.options["service"].flatMap { UInt64($0.replacingOccurrences(of: "0x", with: ""), radix: 16) }
-                if service == nil {
-                    service = (try? await hid.connectedServices())?.first(where: \.isKeyboard)?.serviceID
-                }
-                let untypeable = try await hid.type(text, serviceID: service ?? UniversalHIDService.keyboardID)
+            try await withTouch(target, session) { touch in
+                let untypeable = try await touch.type(text, serviceID: hexID(target.options["service"]))
                 print("typed \(text.count - untypeable.count) characters" + (untypeable.isEmpty ? "" : "; no key for: \(String(untypeable))"))
             }
+        }
+    }
+
+    // MARK: Screen
+
+    /// `stream [seconds]`: runs the screen stream and reports what arrives, without decoding it.
+    static func stream(_ arguments: [String]) async {
+        await run(arguments) { target, session in
+            let seconds = Double(target.rest.first ?? "10") ?? 10
+            let host = target.host
+            let stream = try await ScreenStream.start(session: session, deviceAddress: host, dial: target.dial,
+                                                      bind: { try KernelDatagramSocket.bind(toward: host) }, log: target.log)
+            print("stream started (offer from \(stream.offerSource)): RTCP port \(stream.started.rtcpPort.map(String.init) ?? "-"), sender port \(stream.started.senderPort.map(String.init) ?? "-")")
+            let end = Date().addingTimeInterval(seconds)
+            while Date() < end {
+                try await Task.sleep(nanoseconds: 1_000_000_000)
+                let c = await stream.receiver.counts
+                print("\(c.rtpPackets) RTP packets, \(c.rtpBytes) bytes, \(c.frames) frames, \(c.rtcpPackets) RTCP in, \(c.reportsSent) reports out")
+            }
+            await stream.stop()
+        }
+    }
+
+    static func mediaInfo(_ arguments: [String]) async {
+        await run(arguments) { target, session in
+            let connection = try await DeviceService.connect(named: DisplayService.serviceName, in: session.info, dial: target.dial, log: target.log)
+            let display = DisplayService(connection: connection)
+            print("support: " + XPCDescribe.render(try await display.supportInfo(), indent: 0))
+            print("status: " + XPCDescribe.render(try await display.status(), indent: 0))
+            await connection.close()
+        }
+    }
+
+    /// `shot <out.png>`: a screenshot through the screen capture service, which doesn't flash the screen.
+    static func shot(_ arguments: [String]) async {
+        await run(arguments) { target, session in
+            guard let path = target.rest.first else {
+                RSDCommands.usage("linktool shot <out.png>")
+                return
+            }
+            let connection = try await DeviceService.connect(named: ScreenCaptureService.serviceName, in: session.info, dial: target.dial, log: target.log)
+            let shot = try await ScreenCaptureService(connection: connection).capture(displayUniqueID: target.options["display"])
+            try shot.image.write(to: URL(fileURLWithPath: path))
+            print("wrote \(shot.image.count) bytes (\(shot.format ?? "png")) to \(path)")
+            await connection.close()
+        }
+    }
+
+    static func processes(_ arguments: [String]) async {
+        await run(arguments) { target, session in
+            guard let service = session.info.service(AppService.serviceName) else { throw CoreDeviceError.serviceNotListed(AppService.serviceName) }
+            let connection = try await DeviceService.connect(service, dial: target.dial, log: target.log)
+            for process in try await AppService(connection: connection).processes() {
+                let pid = process["processIdentifier"]?.int.map(String.init) ?? "?"
+                let path = process["executableURL"]?["relative"]?.string ?? process["executableURL"]?.string ?? XPCDescribe.render(process, indent: 1)
+                print("\(pid)  \(path)")
+            }
+            await connection.close()
         }
     }
 
@@ -400,6 +475,36 @@ public enum ServiceCommands {
     }
 
     // MARK: Accessibility
+
+    /// `ax-tree [--pid n]`: the element tree with roles, labels and frames from remoteAXService,
+    /// rooted at the app with that pid or at the frontmost app.
+    static func axTree(_ arguments: [String]) async {
+        await run(arguments) { target, session in
+            guard let service = session.info.service(AXRemoteService.serviceName) else { throw CoreDeviceError.serviceNotListed(AXRemoteService.serviceName) }
+            let (ax, version) = try await AXTranslatorClient.open(service, dial: target.dial, log: target.log)
+            print("device API version: \(version.map { "\($0)" } ?? "-")")
+            let root: AXPTranslation?
+            if let pid = target.options["pid"].flatMap(Int32.init) {
+                root = try await ax.application(pid: pid)
+            } else {
+                root = try await ax.frontmostApplication()
+            }
+            guard let root else {
+                print("the translator returned no application element")
+                await ax.close()
+                return
+            }
+            let elements = try await ax.tree(from: root, maxElements: Int(target.options["max"] ?? "600") ?? 600)
+            for e in elements {
+                let indent = String(repeating: "  ", count: e.depth)
+                let frame = e.frame.map { $0.isNull ? "no frame" : String(format: "(%.0f,%.0f %.0fx%.0f)", $0.minX, $0.minY, $0.width, $0.height) } ?? "-"
+                let words = [e.label, e.descriptionText, e.value, e.identifier.map { "#" + $0 }].compactMap { $0 }.filter { !$0.isEmpty }
+                print("\(indent)role \(e.role.map(String.init) ?? "-")  \(frame)  \(words.joined(separator: " | "))")
+            }
+            print("\(elements.count) elements")
+            await ax.close()
+        }
+    }
 
     static func axDump(_ arguments: [String]) async {
         await run(arguments) { target, session in
