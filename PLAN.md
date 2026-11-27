@@ -167,20 +167,25 @@ Alara's requirement, restated: the chat must not be something she pulls down fro
 
 **Auto-open, with the Mac attached.** The app posts `dev.alara.phoneuse.chat.shown` when its banner is up. `scripts/tether.sh` on the Mac sees that and holds the banner open through one long-lived touch session (`tools/phone/tether.py`).
 
-- It looks before it presses. The banner carries the character as its thumbnail (`ChatNotice.markAttachment`). `tools/phone/check.py` accepts a screenshot only if that thumbnail is there: the character's orange, 13 to 30 points wide, 14:9, on cream. It rejected every screenshot on hand of other apps' banners and of the floating character, and accepted this app's banner three times out of three in a dry run.
-- It looks after it presses. If the view that opened is not the chat's cream panel, it presses the home button, which closes that view, and touches nothing else.
-- A screenshot takes 1.3 to 1.8 seconds, so that is the gap between the app's announcement and the press, and another app's banner arriving inside the last part of it would be pressed. The after-check then closes it.
-- One real run on the phone: the banner was seen and held. The after-check at the time looked for the wrong thing and closed whatever opened, so the chat opening by itself has not been seen yet.
+- The banner carries the character as its thumbnail (`ChatNotice.markAttachment`). `tools/phone/check.py` accepts a screenshot only if that thumbnail is there: the character's orange, 13 to 30 points wide, 14:9, on cream. It rejected every screenshot on hand of other apps' banners and of the floating character, and accepted this app's banner three times out of three in a dry run on the phone.
+- **It grabs first and looks second.** The finger goes down on the banner and pulls it 22 points. Then the screenshot is taken, with the finger still down. If the held banner has the mark, the pull carries on and the chat opens. If not, the finger lifts in place.
+- Why that leaves no gap, from the simulator: a 22-point pull held for 1.6 seconds opens nothing; lifting there lets the banner spring back unopened; carrying the pull on opens the chat; and while a banner is held, iOS keeps it and queues a newly posted one until the finger lifts (captured 1.7 seconds after the second one was posted, the held banner was still the first).
+- It looks once more after opening. If the view is not the chat's cream panel, it presses the home button, which closes that view, and touches nothing else.
+- The app announces its banner only when iOS will show one (notifications allowed, banners on), so the finger does not come down on an app with no banner over it.
+- A screenshot takes 1.3 to 1.8 seconds, so the chat opens about two seconds after the drop.
 
-The phone was in use during that run. Touches and button presses are not sent to the phone while Alara is using it.
+Not yet run on the phone: the grab-then-look gesture. An earlier version that looked and then held did see and hold this app's banner there.
+
+The phone was in use during that earlier run. Touches and button presses are not sent to the phone while Alara is using it.
+
+Also checked: the phone's accessibility service can press an element by identity (`deviceElement:performAction:withValue:`), but only in apps that can be debugged, which leaves out the system's banners.
 
 Next, in order:
 
 1. See the chat open by itself on the phone.
-2. Close the gap between looking and pressing: press through the accessibility service on the banner's own element, which cannot land on another banner.
-3. While the chat is open, hide the character in the floating window so the two read as one thing.
-4. Touch input from the phone itself (loopback VPN and a pairing record), so none of this needs the Mac.
-5. A tap on the character that stays in place.
+2. While the chat is open, hide the character in the floating window so the two read as one thing.
+3. Touch input from the phone itself (loopback VPN and a pairing record), so none of this needs the Mac, and with frames from the phone's own screen the look takes milliseconds.
+4. A tap on the character that stays in place.
 
 ## Layout
 

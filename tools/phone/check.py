@@ -50,7 +50,8 @@ def find_character(image, box, width_range):
 def is_our_banner(png_bytes):
     image = Image.open(io.BytesIO(png_bytes)).convert("RGB")
     scale = image.width / 402
-    box = (int(250 * scale), int(55 * scale), int(400 * scale), int(132 * scale))
+    # The banner may be at rest or pulled down a little by the finger.
+    box = (int(250 * scale), int(55 * scale), int(400 * scale), int(165 * scale))
     return find_character(image, box, (13 * scale, 30 * scale))
 
 

@@ -50,13 +50,34 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
             content.attachments = [mark]
         }
         let request = UNNotificationRequest(identifier: "phoneuse.chat.current", content: content, trigger: nil)
-        UNUserNotificationCenter.current().add(request) { error in
+        let center = UNUserNotificationCenter.current()
+        center.add(request) { error in
             Lab.log("chat: banner shown, error=\(error.map { "\($0)" } ?? "none")")
-            // Whatever opens the banner for the user listens for this.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
-                self.shown.send(UInt64(Date().timeIntervalSince1970))
+            guard error == nil else { return }
+            // Whatever opens the banner for the user listens for this. It is
+            // only said when iOS will really put a banner on screen.
+            center.getNotificationSettings { settings in
+                guard settings.authorizationStatus == .authorized, settings.alertSetting == .enabled,
+                    settings.alertStyle != .none
+                else {
+                    Lab.log("chat: banners are off for this app, so nothing will open it")
+                    return
+                }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                    self.shown.send(UInt64(Date().timeIntervalSince1970))
+                }
             }
         }
+    }
+
+    /// Posts a plain banner that is not the chat, standing in for another
+    /// app's notification when testing what opens the chat.
+    func showOther() {
+        let content = UNMutableNotificationContent()
+        content.title = "Someone else"
+        content.body = "A message that is not the chat"
+        let request = UNNotificationRequest(identifier: "phoneuse.other.\(UUID().uuidString)", content: content, trigger: nil)
+        UNUserNotificationCenter.current().add(request)
     }
 
     /// A picture of the character for the banner's thumbnail. It also marks

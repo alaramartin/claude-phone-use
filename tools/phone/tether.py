@@ -1,10 +1,15 @@
-# Opens this app's chat banner on the phone by holding it, each time the file
-# "trigger" appears beside this script.
+# Opens this app's chat banner on the phone, each time the file "trigger"
+# appears beside this script.
 #
-# It looks before it presses: a screenshot has to show this app's banner (the
-# character in the banner's thumbnail) or nothing is touched. It looks again
-# after: if what opened is not this app's chat, it presses the home button,
-# which closes it, and touches nothing else.
+# It grabs first and looks second. The finger goes down on the banner and
+# pulls it a little, which opens nothing and, while held, stops iOS from
+# putting another banner in its place. A screenshot then has to show that the
+# held banner is this app's (the character in its thumbnail). If it is, the
+# pull carries on and the chat opens. If it is not, the finger lifts where it
+# is and the banner springs back unopened.
+#
+# It looks once more afterwards: if what opened is not this app's chat, it
+# presses the home button, which closes it, and touches nothing else.
 #
 # Run with --dry to look and report without ever touching the phone.
 import asyncio, io, os, sys, time
@@ -15,13 +20,12 @@ import check
 
 TRIGGER = os.path.join(HERE, "trigger")
 DRY = "--dry" in sys.argv
-X, Y = int(200 / 402 * 65535), int(100 / 874 * 65535)
 
 os.environ["PYMOBILEDEVICE3_USERSPACE"] = "1"
 from pymobiledevice3.cli.developer import core_device
 from pymobiledevice3.remote.core_device.screen_capture_service import ScreenCaptureService
 
-state = {"provider": None, "capture": None, "held": False}
+state = {"provider": None, "capture": None}
 real_session = core_device.touch_session
 real_sleep = asyncio.sleep
 
@@ -46,11 +50,51 @@ async def press_home():
         await core_device._send_button_press(service, usage_page, usage_code, core_device.ButtonState.PRESS, hold)
 
 
+def point(x, y):
+    """Phone points to the touch service's 0..65535 space."""
+    return int(x / 402 * 65535), int(y / 874 * 65535)
+
+
+async def move(service, tsid, x, y0, y1, seconds):
+    steps = max(2, int(seconds / 0.016))
+    for i in range(steps + 1):
+        px, py = point(x, y0 + (y1 - y0) * i / steps)
+        await service.send_touchscreen(core_device.TOUCHSCREEN_STATE_CONTACT, px, py, service_id=tsid)
+        await real_sleep(seconds / steps)
+
+
+async def keep_down(service, tsid, x, y):
+    px, py = point(x, y)
+    while True:
+        await service.send_touchscreen(core_device.TOUCHSCREEN_STATE_CONTACT, px, py, service_id=tsid)
+        await real_sleep(0.03)
+
+
+async def open_banner(service, *args, tsid, **kwargs):
+    """Grab the banner, look at it, then open it or let it go."""
+    x, top, held, bottom = 200, 92, 114, 270
+    started = time.time()
+    await move(service, tsid, x, top, held, 0.15)
+    holding = asyncio.ensure_future(keep_down(service, tsid, x, held))
+    try:
+        found, why = check.is_our_banner(await screenshot())
+    finally:
+        holding.cancel()
+    if found:
+        print(f"the held banner is ours (looked for {time.time() - started:.2f}s); opening it", flush=True)
+        await move(service, tsid, x, held, bottom, 0.25)
+        px, py = point(x, bottom)
+        state["opened"] = True
+    else:
+        print(f"the held banner is not ours ({why}); letting go", flush=True)
+        px, py = point(x, held)
+    await service.send_touchscreen(core_device.TOUCHSCREEN_STATE_RELEASE, px, py, service_id=tsid)
+
+
 async def sleep(seconds, *args, **kwargs):
     if seconds != 999:
         return await real_sleep(seconds, *args, **kwargs)
-    if state["held"]:
-        state["held"] = False
+    if state.pop("opened", False):
         await real_sleep(1.0)
         found, why = check.is_our_chat(await screenshot())
         if found:
@@ -62,25 +106,17 @@ async def sleep(seconds, *args, **kwargs):
         while not os.path.exists(TRIGGER):
             await real_sleep(0.02)
         os.remove(TRIGGER)
-        started = time.time()
-        found, why = None, ""
-        while time.time() - started < 2.5 and not found:
-            found, why = check.is_our_banner(await screenshot())
-        looked = time.time() - started
-        if not found:
-            print(f"no banner of ours after {looked:.1f}s ({why}); touching nothing", flush=True)
-            continue
         if DRY:
-            print(f"our banner is up (seen after {looked:.2f}s); dry run, touching nothing", flush=True)
+            found, why = check.is_our_banner(await screenshot())
+            print(f"dry run: banner is {'ours' if found else 'not ours (' + why + ')'}; touching nothing", flush=True)
             continue
-        print(f"our banner is up (seen after {looked:.2f}s); holding it", flush=True)
-        state["held"] = True
         return
 
 
+core_device._do_drag = open_banner
 core_device.touch_session = session
 asyncio.sleep = sleep
-sys.stdin = io.StringIO(f"sleep 999\ndrag {X} {Y} {X} {Y} 14 0.7\n" * 400)
+sys.stdin = io.StringIO("sleep 999\ndrag 0 0 0 0\n" * 400)
 sys.argv = ["pymobiledevice3", "developer", "core-device", "universal-hid-service", "session"]
 if os.path.exists(TRIGGER):
     os.remove(TRIGGER)

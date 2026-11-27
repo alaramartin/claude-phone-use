@@ -32,6 +32,7 @@ enum LabRemote {
             case 10, 11, 12: FloatingCharacter.shared.controlsStyle = Int(value) - 10
             case 20: FloatingCharacter.shared.clearSystemControls()
             case 50: ChatNotice.shared.show()
+            case 51: ChatNotice.shared.showOther()
             case 41:
                 if let scene = UIApplication.shared.connectedScenes.first {
                     PURequestKeyboardFocus(scene) { Lab.log("main scene keyboard focus \($0)") }
