@@ -55,7 +55,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
         if let then = keeper.frame(nearest: TimeInterval(request.milliseconds) / 1000) {
             FramePost.send(kind: FramePost.release, width: then.width, height: then.height, pixels: then.pixels)
         }
-        if let under = plate.crop(centerX: request.x, centerY: request.y, width: 720, height: 480) {
+        if let under = plate.crop(centerX: request.x, centerY: request.y, width: 1024, height: 560) {
             FramePost.send(kind: FramePost.under, width: under.width, height: under.height, pixels: under.pixels)
         }
     }

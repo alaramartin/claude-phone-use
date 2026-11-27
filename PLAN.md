@@ -59,9 +59,8 @@ Confirmed on the phone:
 - **Drop points match the screen.** Eight drops were saved with the frame from the release moment, and the logged point sits on the character in every one (`build/phone/drops/sheet-release.png` after `scripts/phone.sh log`).
 - **A double tap on the window toggles its size.** After many taps the square sat at 279 points, most of the screen's width, and covered whatever it was dropped on. A pinch or another double tap brings it back.
 
-Built, not yet run on the phone:
-
-- **A clean picture of what is under the window.** The extension keeps a full-size copy of the display that each frame refreshes everywhere except the area the floating window covers, so that area holds what was last visible there. On a drop it sends the app a 720x480 pixel piece of it around the drop point, saved as `Documents/drops/<n>-under.ppm` beside `<n>-release.ppm`. Checked offline with two simulator screenshots: the window was left out and the app's own controls showed through. The extension sends frames to the app over a local connection on port 47611; an app group for sharing files was refused by the free account's provisioning from the command line.
+- **The picture under the window is readable.** The extension keeps a full-size copy of the display that each frame refreshes everywhere except the area the floating window covers, so that area holds what was last visible there. On a drop it sends the app the piece of it around the drop point, saved as `Documents/drops/<n>-under.ppm` beside `<n>-release.ppm`. Two drops onto a post in another app gave pictures with the window gone and the text under the character sharp at full size (`build/phone/drops/sheet-under.png`). The piece is the full width of the display and 560 pixels tall. The extension sends frames to the app over a local connection on port 47611; an app group for sharing files was refused by the free account's provisioning from the command line.
+- The square window is 124 points after a pinch.
 
 Not yet answered:
 
@@ -71,7 +70,7 @@ Not yet answered:
 
 Next, in order:
 
-1. On the phone: drop on a few things and look at each `under` picture.
+1. Step 3, the Control Center switch.
 2. Remove the dark backing so only the character shows.
 3. Hand the `under` picture to the model in step 5.
 
@@ -81,6 +80,6 @@ Next, in order:
 - `App/Float` draws the character and runs the floating window.
 - `App/Pill` has the text prompt and what the app draws inside the floating window.
 - `App/Lab` records what the phone exposes about the floating window and writes it to `Documents/lab.log` in the app's container. It also follows the character's position from the screen broadcast.
-- `Broadcast` is the screen broadcast extension that finds the character in each frame of the display.
+- `Broadcast` is the screen broadcast extension. It finds the character in each frame of the display and keeps the picture of what is under the floating window.
 - `Shared` is the channel the extension and the app talk over.
 - `scripts/phone.sh` builds, installs and launches on the iPhone and copies the lab log back.
