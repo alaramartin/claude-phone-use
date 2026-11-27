@@ -217,6 +217,30 @@ Tried on 2026-11-26 for size and background:
 - **The video-call kind of floating window** (`AVPictureInPictureVideoCallViewController`, `App/Lab/CallWindowLab.swift`, simulator). It takes the same route through the system as the video kind: no hosted window, no touches reach the app's view, the same size, and with a clear view the system draws its own dark backing behind the character.
 - **Micro size.** The system has a much smaller window, but it is a second window tethered to another one (`+[PGPictureInPictureRemoteObject tetherRemoteObject:toRemoteObject:mode:]`), as FaceTime's tile is to a film during SharePlay. The app's side allows it only when `-[PGPictureInPictureProxy _isInCallService]` is true, which compares the app's bundle identifier with a fixed string, and `playbackState.supportsMicroPIP` is set. Both are in the app's own process and can be changed there. The system's side then decides with `canTetherRemoteObjectAsMicroPIP:`. Not yet tried.
 
+## Second design: ask about the screen from Control Center
+
+See `research/design-history.md` for why the floating character was set aside. This design has no floating window, no screen recording and nothing running on a Mac.
+
+How it runs, checked end to end in the iPad simulator from Control Center over Safari:
+
+1. A shortcut sits in Control Center. Its actions, in order: Get Current App; If Current App's Bundle Identifier has any value: Open App (Current App); Otherwise: Go to Home Screen; End If; Take Screenshot; Ask Claude about a screenshot.
+2. Opening the app that is already in front closes Control Center without a visible switch, so the screenshot shows the app. Captures are clean apart from the small Shortcuts running indicator. On the home screen Control Center stays in the capture.
+3. `AskAboutScreenIntent` (`Shared/`) takes the screenshot from the step before it, saves it to `Documents/asks/<ms>.png` and calls `AskHook.showChat`, which the app fills at launch with `ChatNotice.shared.show()`.
+4. The chat banner appears, about 2.7 seconds after the tap in the simulator. Pulling it down opens the chat card (`Chat/ChatViewController.swift`): the character, a text field with the keyboard, and the reply under it. Closing it leaves nothing running.
+
+Tried and ruled out for the input:
+
+- A Control Center button running an intent with a required text parameter: no prompt appears (`LNActionExecutorErrorDomain` 2010). A control cannot ask for a value.
+- The system's own prompt for the question (a shortcut asking for the parameter): works and opens by itself, but it is the system's grey card and Alara wants the app's own card.
+- The app's own card as an App Intents snippet, with or without a text field: renders empty in the simulator (the snippet system protocol is unknown to the shortcut runner there). Untested on a device.
+
+Open:
+
+- The banner has to be pulled down to open the card.
+- The reply does not use the screenshot yet; replies are scripted (step 5).
+- The shortcut has to be built by hand on the phone, or exported from Shortcuts as a signed file.
+- None of this has run on the phone.
+
 ## Layout
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`.
