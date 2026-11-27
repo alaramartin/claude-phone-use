@@ -77,7 +77,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         let askID = content.userInfo[ScreenDrop.askIDKey] as? String
         let brain = Brain(askID: askID, imageURL: screenshot, log: { NSLog("PhoneUseChat %@", $0) })
         self.brain = brain
-        NSLog("PhoneUseChat model %@", Brain.modelState)
+        Task.detached { NSLog("PhoneUseChat model %@", Brain.modelState) }
         Task {
             switch await brain.readScreen() {
             case .handed(let text, let waited):
