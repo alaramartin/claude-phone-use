@@ -148,7 +148,7 @@ First check, from the Mac over the cable, with pymobiledevice3 11.65 in `build/t
 - **The accessibility tree is readable.** `developer accessibility list-items` lists the elements of the app in front with their labels and roles.
 - **Touch input is there but not reachable yet.** iOS 27 has `com.apple.coredevice.hid.universalhidservice` (tap, drag, type) and `com.apple.coredevice.displayservice` (screen stream). The tap command needs the display service, which comes with the iOS 27 developer disk image (27B52). The phone has the one Xcode 26.6 mounted (17F113).
 
-- **With the iOS 27 developer disk image mounted (27B52, `mounter auto-mount --replace`), touch input works from the Mac.** A tap started the floating window, a two-finger pinch took it from 279 points to its smallest, 124, and a one-second hold expanded a notification banner. `build/tools/ph.sh` wraps these in the phone's own points (`tap`, `hold`, `drag`, `home`, `type`, `shot`).
+- **With the iOS 27 developer disk image mounted (27B52, `mounter auto-mount --replace`), touch input works from the Mac.** A tap started the floating window, a two-finger pinch took it from 279 points to its smallest, 124, and a one-second hold expanded a notification banner. `tools/phone/ph.sh` wraps these in the phone's own points (`tap`, `hold`, `drag`, `home`, `type`, `shot`).
 - Named commands reach the app on the phone from the Mac: `xcrun devicectl device notification post --device <id> --name dev.alara.phoneuse.lab.float` (also `.chat`, `.pill`).
 
 Holds sent blind to the real phone twice landed on the wrong thing: once on an incoming message's banner, which opened its reply view, and once on a home screen widget, which opened its menu. Both were closed without choosing or typing anything. Touches on the phone are sent only after a screenshot shows the target, and anything that can be tried in the simulator is tried there.
@@ -165,14 +165,22 @@ Seen on the phone by Alara: the chat view opens from the banner and looks right.
 
 Alara's requirement, restated: the chat must not be something she pulls down from a notification. It has to open by itself, at once, as part of the character's overlay. She likes the chat view itself.
 
-Built, not yet run: `scripts/tether.sh`. The app posts `dev.alara.phoneuse.chat.shown` when its banner is up; the script on the Mac sees it and holds the banner open through one long-lived touch session (`build/tools/tether.py`). It holds at a fixed point without looking. On the first try an incoming message's banner was at that point, so the script was stopped before it fired. It needs to confirm the banner is ours before holding (the accessibility tree gives the banner's label), or to run while a Focus lets only this app's banners through.
+**Auto-open, with the Mac attached.** The app posts `dev.alara.phoneuse.chat.shown` when its banner is up. `scripts/tether.sh` on the Mac sees that and holds the banner open through one long-lived touch session (`tools/phone/tether.py`).
+
+- It looks before it presses. The banner carries the character as its thumbnail (`ChatNotice.markAttachment`). `tools/phone/check.py` accepts a screenshot only if that thumbnail is there: the character's orange, 13 to 30 points wide, 14:9, on cream. It rejected every screenshot on hand of other apps' banners and of the floating character, and accepted this app's banner three times out of three in a dry run.
+- It looks after it presses. If the view that opened is not the chat's cream panel, it presses the home button, which closes that view, and touches nothing else.
+- A screenshot takes 1.3 to 1.8 seconds, so that is the gap between the app's announcement and the press, and another app's banner arriving inside the last part of it would be pressed. The after-check then closes it.
+- One real run on the phone: the banner was seen and held. The after-check at the time looked for the wrong thing and closed whatever opened, so the chat opening by itself has not been seen yet.
+
+The phone was in use during that run. Touches and button presses are not sent to the phone while Alara is using it.
 
 Next, in order:
 
-1. Auto-open with a check that the banner is ours, on the phone.
-2. While the chat is open, hide the character in the floating window so the two read as one thing.
-3. Touch input from the phone itself (loopback VPN and a pairing record), so none of this needs the Mac.
-4. A tap on the character that stays in place.
+1. See the chat open by itself on the phone.
+2. Close the gap between looking and pressing: press through the accessibility service on the banner's own element, which cannot land on another banner.
+3. While the chat is open, hide the character in the floating window so the two read as one thing.
+4. Touch input from the phone itself (loopback VPN and a pairing record), so none of this needs the Mac.
+5. A tap on the character that stays in place.
 
 ## Layout
 
@@ -185,4 +193,5 @@ Next, in order:
 - `Controls` is the Control Center toggle.
 - `Shared` is what the app and its extensions have in common: the channels they talk over and the toggle's action.
 - `scripts/phone.sh` builds, installs and launches on the iPhone and copies the lab log back.
+- `scripts/tether.sh` and `tools/phone` open the chat banner from the Mac; `tools/phone/ph.sh` sends single touches and takes screenshots.
 - `scripts/simfeed.sh` and `tools/simfeed` feed the simulator's own screen to the app, in place of the screen broadcast.

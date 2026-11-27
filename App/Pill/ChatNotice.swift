@@ -46,6 +46,9 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
         content.title = "Claude"
         content.body = "Ask about this"
         content.categoryIdentifier = Self.category
+        if let mark = Self.markAttachment() {
+            content.attachments = [mark]
+        }
         let request = UNNotificationRequest(identifier: "phoneuse.chat.current", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
             Lab.log("chat: banner shown, error=\(error.map { "\($0)" } ?? "none")")
@@ -53,6 +56,29 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
                 self.shown.send(UInt64(Date().timeIntervalSince1970))
             }
+        }
+    }
+
+    /// A picture of the character for the banner's thumbnail. It also marks
+    /// the banner as this app's, so that whatever opens the banner for the
+    /// user can look for it first and leave every other banner alone.
+    private static func markAttachment() -> UNNotificationAttachment? {
+        let side = 120
+        guard
+            let context = CGContext(
+                data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
+                space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
+        else { return nil }
+        Mascot.draw(in: context, side: side, time: 0.5, tile: true, steady: true)
+        guard let image = context.makeImage(), let data = UIImage(cgImage: image).pngData() else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("chat-mark-\(UUID().uuidString).png")
+        do {
+            try data.write(to: url)
+            return try UNNotificationAttachment(identifier: "mark", url: url)
+        } catch {
+            Lab.log("chat: mark not attached: \(error.localizedDescription)")
+            return nil
         }
     }
 
