@@ -33,23 +33,34 @@ On the phone (iPhone 16 Pro, iOS 27.2.1), with `scripts/phone.sh` doing the buil
 - Screen tracking works. The broadcast extension receives 884x1920 frames (`420f`), finds the character's body colour in each one and sends its bounding box to the app, which logged 661 positions over a 30-second drag test with 4 short losses. The window rests with its centre at x 72.8 or 331.1 and y 125.5 or 682.1 on the home screen.
 - After the finger lifts, the system springs the window to the nearest corner. The drop point is taken as the slowest moment before that final spring. Replayed on the recorded path, this gives mid-screen points for the drags that paused and marks the ones thrown without a pause as flicks. It has not been checked against a known target.
 
-## Step 2 starts from these facts
+## Where step 2 stands
 
-- The character can be drawn anywhere inside the floating window, and the drop point is known, but the system returns the window to a corner and delivers no touches to it.
-- The pill needs a place at the drop point that accepts taps and typing. Routes to test, in order: getting touches into the floating window through the hosted-window path that `PGLayerHostView` shares touches on; a system text prompt raised over the current app (an App Intent that asks for a value, or a notification with a text field); what iOS 27 adds for apps that draw over others.
-- The frame under the drop point comes from the same broadcast, captured once the window has moved to its corner.
+Built, and checked in the iPad simulator:
+
+- **The floating window changes shape on demand.** The app changes the size of the frames it feeds the window and the system follows: a 3:1 frame turns the square into a wide pill (400x133 points on the iPad). `FloatingContentView` draws the character at the right end and a reply bubble beside it. `FloatingCharacter.say(_:)` shows a reply for 12 seconds and returns to the square.
+- **A text prompt over any app.** `AskPrompt` posts a notification with a text field action when a drop is detected while another app is in front. Holding the banner opens the field and the keyboard over that app, and the typed text comes back to the app in the background. The scripted reply goes to the floating window and to a second notification. In the simulator the banner appears; typing into it has not been run yet.
+
+Tried and failed:
+
+- Setting `_isInViewService` on the system proxy before the window starts. The window still uses a scene and still delivers no touches.
+
+Not yet answered:
+
+- Whether the system's own buttons on the floating window (shown with controls set to All: play/stop, skip back, skip forward) call the app when tapped on the phone. Another project's floating bubble takes taps this way and stays open (https://github.com/araa47/chirp/pull/371). The buttons appear in the simulator, but taps sent there were too slow to land while they were showing.
+- A pill at the drop point itself. The window returns to a corner, so today the pill opens there.
 
 Next, in order:
 
-1. Run the drop test with deliberate drops on known targets and compare the logged `DROP` points with them.
+1. On the phone: drop the character, hold the banner, type, send, and read the log for the question and the reply. Tap the system buttons with controls set to All and read the log for `setPlaying` and `skip`.
 2. Save the frame at the drop and crop it around the drop point (the app and the extension share a container).
 3. Remove the dark backing so only the character shows.
-4. Start the pill, on the first route above that works.
+4. Check `DROP` points against known targets.
 
 ## Layout
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`.
 - `App/Float` draws the character and runs the floating window.
+- `App/Pill` has the text prompt and what the app draws inside the floating window.
 - `App/Lab` records what the phone exposes about the floating window and writes it to `Documents/lab.log` in the app's container. It also follows the character's position from the screen broadcast.
 - `Broadcast` is the screen broadcast extension that finds the character in each frame of the display.
 - `Shared` is the channel the extension and the app talk over.

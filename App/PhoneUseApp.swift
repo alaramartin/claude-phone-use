@@ -6,6 +6,7 @@ struct PhoneUseApp: App {
         Lab.log("launch")
         WindowProbe.shared.start()
         ScreenTracker.shared.start()
+        AskPrompt.shared.start()
         FloatingCharacter.shared.arm()
     }
 

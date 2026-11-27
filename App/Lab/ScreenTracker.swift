@@ -102,6 +102,9 @@ final class ScreenTracker: ObservableObject {
         let release = path[slowest].center
         let kind = speeds[slowest] > 250 ? "FLICK" : "DROP"
         drop = kind == "DROP" ? release : nil
+        if kind == "DROP", UIApplication.shared.applicationState != .active {
+            AskPrompt.shared.ask(about: release)
+        }
         Lab.log(String(
             format: "%@ (%.1f, %.1f) at %.0f pt/s, landed (%.1f, %.1f), %d samples", kind,
             Double(release.x), Double(release.y), Double(speeds[slowest]),

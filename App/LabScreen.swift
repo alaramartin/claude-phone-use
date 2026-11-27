@@ -61,6 +61,8 @@ struct LabScreen: View {
                 Button("Report") { character.reportCapabilities() }
                 Button("Clear") { character.setTransparent(true) }
                 Button("Tile") { character.setTransparent(false) }
+                Button("Say") { character.say("How about: \u{201C}Sounds good, see you at 7!\u{201D}") }
+                Button("Ask") { AskPrompt.shared.ask(about: .zero) }
             }
             .buttonStyle(.bordered)
             .font(.footnote)

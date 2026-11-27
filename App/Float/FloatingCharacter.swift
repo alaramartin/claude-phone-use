@@ -18,6 +18,9 @@ final class FloatingCharacter: NSObject, ObservableObject {
     private(set) var controller: AVPictureInPictureController?
 
     private let side = 240
+    private var frameWidth = 240
+    private weak var content: FloatingContentView?
+    private var messageTimer: Timer?
     private let framesPerSecond = 12
     private let renderQueue = DispatchQueue(label: "phoneuse.render")
     private var timer: DispatchSourceTimer?
@@ -53,6 +56,9 @@ final class FloatingCharacter: NSObject, ObservableObject {
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.requiresLinearPlayback = true
         self.controller = controller
+        if UserDefaults.standard.object(forKey: "labControlsStyle") != nil {
+            controlsStyle = UserDefaults.standard.integer(forKey: "labControlsStyle")
+        }
         applyControlsStyle()
 
         possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.initial, .new]) { [weak self] controller, _ in
@@ -106,11 +112,12 @@ final class FloatingCharacter: NSObject, ObservableObject {
             WindowProbe.shared.watch(window)
         }
         if let window = Introspector.ivar(named: "_contentWindow", of: proxy) as? UIWindow {
-            if !window.subviews.contains(where: { $0 is CharacterView }) {
-                let character = CharacterView(frame: window.bounds)
-                character.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-                window.addSubview(character)
-                Lab.log("character view added to floating window")
+            if !window.subviews.contains(where: { $0 is FloatingContentView }) {
+                let content = FloatingContentView(frame: window.bounds)
+                content.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                window.addSubview(content)
+                self.content = content
+                Lab.log("content view added to floating window")
             }
             WindowProbe.shared.watch(window)
         }
@@ -127,6 +134,30 @@ final class FloatingCharacter: NSObject, ObservableObject {
         }
         let sent = PUSendObject(proxy, "setMenuItems:", items as NSArray)
         Lab.log("menu items built=\(items.count) sent=\(sent)")
+    }
+
+    /// Shows a reply beside the character. The floating window widens to fit
+    /// it and returns to a square afterwards.
+    func say(_ message: String, for seconds: TimeInterval = 12) {
+        DispatchQueue.main.async {
+            self.content?.message = message
+            self.setFrameWidth(self.side * 3)
+            self.messageTimer?.invalidate()
+            self.messageTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
+                guard let self else { return }
+                self.content?.message = nil
+                self.setFrameWidth(self.side)
+            }
+        }
+    }
+
+    private func setFrameWidth(_ width: Int) {
+        renderQueue.async {
+            guard self.frameWidth != width else { return }
+            self.frameWidth = width
+            self.pool = nil
+            Lab.log("frame size \(width)x\(self.side)")
+        }
     }
 
     private var contentWindow: UIWindow? {
@@ -146,8 +177,9 @@ final class FloatingCharacter: NSObject, ObservableObject {
         }
         describe(window, 0)
         func clear(_ view: UIView) {
-            if let character = view as? CharacterView {
-                character.showsTile = !transparent
+            if let content = view as? FloatingContentView {
+                content.backgroundColor = transparent ? .clear : UIColor(cgColor: Mascot.tileColor)
+                content.character.showsTile = !transparent
                 return
             }
             if view is TouchProbeView { return }
@@ -179,15 +211,6 @@ final class FloatingCharacter: NSObject, ObservableObject {
     // MARK: Rendering
 
     private func startRendering() {
-        let attributes: [CFString: Any] = [
-            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
-            kCVPixelBufferWidthKey: side,
-            kCVPixelBufferHeightKey: side,
-            kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
-            kCVPixelBufferCGBitmapContextCompatibilityKey: true,
-        ]
-        CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool)
-
         let timer = DispatchSource.makeTimerSource(queue: renderQueue)
         timer.schedule(deadline: .now(), repeating: 1.0 / Double(framesPerSecond))
         timer.setEventHandler { [weak self] in self?.renderFrame() }
@@ -195,7 +218,19 @@ final class FloatingCharacter: NSObject, ObservableObject {
         self.timer = timer
     }
 
+    private func makePool() {
+        let attributes: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
+            kCVPixelBufferWidthKey: frameWidth,
+            kCVPixelBufferHeightKey: side,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+            kCVPixelBufferCGBitmapContextCompatibilityKey: true,
+        ]
+        CVPixelBufferPoolCreate(nil, nil, attributes as CFDictionary, &pool)
+    }
+
     private func renderFrame() {
+        if pool == nil { makePool() }
         guard let pool else { return }
         var buffer: CVPixelBuffer?
         CVPixelBufferPoolCreatePixelBuffer(nil, pool, &buffer)
@@ -204,11 +239,14 @@ final class FloatingCharacter: NSObject, ObservableObject {
         CVPixelBufferLockBaseAddress(buffer, [])
         if let context = CGContext(
             data: CVPixelBufferGetBaseAddress(buffer),
-            width: side, height: side, bitsPerComponent: 8,
+            width: frameWidth, height: side, bitsPerComponent: 8,
             bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
             space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         {
+            context.setFillColor(Mascot.tileColor)
+            context.fill(CGRect(x: 0, y: 0, width: frameWidth, height: side))
+            context.translateBy(x: CGFloat(frameWidth - side), y: 0)
             Mascot.draw(in: context, side: side, time: CACurrentMediaTime() - startTime)
         }
         CVPixelBufferUnlockBaseAddress(buffer, [])
