@@ -86,6 +86,22 @@ Next, in order:
 2. Hand the `under` picture to the model in step 5.
 3. Step 4, the hands.
 
+## The pill and the see-through window, as tried on the phone
+
+Built and run on the phone on 2026-11-26, and rejected by Alara as a bad experience:
+
+- **Pill by bringing the app forward.** A tap on the character (controls off) or a drop made the app come to the front showing a picture of the screen behind it, with a text field and the keyboard, and the x switched back to the app behind (`Stage`, `StageScreen`, `AppSwitcher`). The mechanics worked: the app brought itself forward from the background through the proxy's `stopPictureInPictureAndRestoreUserInterface:` with YES, the broadcast reported the app in front (`broadcastAnnotated`), and `LSApplicationWorkspace openApplicationWithBundleID:` returned to it. What it looked like: the floating window grew into a large black slab during the hand-over, the picture had leftover blocks of the character's colour in it, the pill sat away from the character, the keyboard could not be swiped away, and the whole thing read as switching apps. Alara's requirement: it must not switch apps.
+- **See-through window by drawing the screen inside it.** The extension streamed the part of the display under the window and the app drew it behind a smaller character (`Wire`, `CleanPlate`, `FloatingContentView.under`). On the phone it lagged while the window moved and was often wrong.
+- The window's own size is the system's: 124 points square at its smallest.
+
+Open, in Alara's order of priority:
+
+1. A pill that is part of the character's window, opening on one tap or a drop, with no app switch. The floating window receives no touches, so nothing typed can reach it; the two routes tried for touches failed.
+2. A character with no visible background, without the lag.
+3. Knowing what is under the character without screen sharing (the phone's accessibility tree, through the automation layer of step 4).
+
+Before a build goes to the phone, run it in the simulator with the screen fed in from the Mac, and look at it.
+
 ## Layout
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`.
