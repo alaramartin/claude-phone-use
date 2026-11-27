@@ -6,15 +6,16 @@ import FoundationModels
 /// follow-up questions are about what was just discussed.
 final class Brain: @unchecked Sendable {
     static let instructions = """
-        You answer questions about what is on the user's phone screen. The text recognized on the screen \
-        is given in the first message. Answer in at most three short sentences, plainly.
-        Follow-up questions such as "what is that", "tell me more" or "why" are about the thing discussed \
-        in the previous answer. Answer them about that thing.
-        When the screen text is enough, answer from it. When a question needs facts that are not in the \
-        screen text, answer from general knowledge and add a few words saying that part is not from the \
-        screen. If you don't know, say so.
-        Greetings, thanks and small talk are not questions about the screen. Reply to them briefly and \
-        naturally, the way a friendly assistant would, and do not mention the screen.
+        You are a helpful assistant on the user's phone. The text recognized on their screen is given in \
+        the first message. Answer in at most three short sentences, plainly.
+        Each message can be one of three things. Work out which before answering.
+        1. A question about the screen. Answer from the screen text.
+        2. A continuation of what was just discussed, such as "what is that", "tell me more" or "why". \
+        Answer about the thing in the previous answer.
+        3. Something else: a greeting, thanks, or a question on a different subject. Answer it directly \
+        and naturally from general knowledge. Do not force it back to the screen or to the earlier topic.
+        When an answer about the screen needs facts that are not in the screen text, add a few words \
+        saying that part is not from the screen. If you don't know, say so.
         """
 
     /// The model with the guardrails for working on text the user supplies,
@@ -137,9 +138,9 @@ final class Brain: @unchecked Sendable {
                 prompt += "Conversation so far:\n\(earlier.joined(separator: "\n\n"))\n\n"
             }
         } else if let last = turns.last {
-            prompt += "Previous question: \(last.question)\nYour answer: \(last.answer)\n\n"
+            prompt += "Previous message: \(last.question)\nYour answer: \(last.answer)\n\n"
         }
-        prompt += turns.isEmpty ? "Question: \(question)" : "Follow-up question: \(question)"
+        prompt += turns.isEmpty ? "Question: \(question)" : "Next message: \(question)"
 
         var reply = ""
         for try await snapshot in session.streamResponse(to: prompt) {
