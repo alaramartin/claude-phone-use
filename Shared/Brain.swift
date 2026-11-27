@@ -14,8 +14,8 @@ final class Brain: @unchecked Sendable {
         Answer about the thing in the previous answer.
         3. Something else: a greeting, thanks, or a question on a different subject. Answer it directly \
         and naturally from general knowledge. Do not force it back to the screen or to the earlier topic.
-        When an answer about the screen needs facts that are not in the screen text, add a few words \
-        saying that part is not from the screen. If you don't know, say so.
+        Use general knowledge freely when the screen text is not enough. Never add notes about where an \
+        answer comes from. If you don't know, say so.
         """
 
     /// The model with the guardrails for working on text the user supplies,
