@@ -87,7 +87,7 @@ public final class SocketStream: ByteStream {
     public let connection: NWConnection
     private let queue = DispatchQueue(label: "link.socket")
 
-    private init(_ connection: NWConnection) {
+    init(connection: NWConnection) {
         self.connection = connection
     }
 
@@ -98,14 +98,14 @@ public final class SocketStream: ByteStream {
             options.noDelay = true
             options.enableKeepalive = true
         }
-        let stream = SocketStream(NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters))
+        let stream = SocketStream(connection: NWConnection(host: NWEndpoint.Host(host), port: nwPort, using: parameters))
         try await withTimeout(timeout, "connecting to \(host):\(port)") {
-            try await stream.start()
+            try await stream.startConnection()
         }
         return stream
     }
 
-    private func start() async throws {
+    func startConnection() async throws {
         let once = Once()
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
@@ -216,11 +216,14 @@ public final class MemoryStream: ByteStream, @unchecked Sendable {
         }
     }
 
-    public func write(_ data: Data) async throws {
+    private var isClosed: Bool {
         lock.lock()
-        let closed = selfClosed
-        lock.unlock()
-        if closed { throw StreamError.closed }
+        defer { lock.unlock() }
+        return selfClosed
+    }
+
+    public func write(_ data: Data) async throws {
+        if isClosed { throw StreamError.closed }
         guard let peer else { throw StreamError.closed }
         peer.deliver(data)
     }
