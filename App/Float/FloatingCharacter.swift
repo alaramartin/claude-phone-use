@@ -22,6 +22,11 @@ final class FloatingCharacter: NSObject, ObservableObject {
     private weak var content: FloatingContentView?
     private var messageTimer: Timer?
     private var lastTap: TimeInterval = 0
+    /// A button press on the floating window waits half a second before it
+    /// counts as a tap, because the system sends the same call when the
+    /// window is closing.
+    private var pendingTap: DispatchWorkItem?
+    private var closing = false
     private let shape = ScreenLink.Sender(channel: ScreenLink.shapeChannel)
     private let framesPerSecond = 12
     private let renderQueue = DispatchQueue(label: "phoneuse.render")
@@ -137,6 +142,8 @@ final class FloatingCharacter: NSObject, ObservableObject {
             controller?.stopPictureInPicture()
             return
         }
+        closing = true
+        pendingTap?.cancel()
         let sent = PUSendBool(proxy, "stopPictureInPictureAndRestoreUserInterface:", false)
         Lab.log("dismiss requested, sent=\(sent)")
         if !sent { controller?.stopPictureInPicture() }
@@ -365,6 +372,7 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
         Lab.log("delegate didStart")
+        DispatchQueue.main.async { self.closing = false }
         answerStart(true)
         reportCapabilities()
         reportWindows()
@@ -378,6 +386,10 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerWillStopPictureInPicture(_ controller: AVPictureInPictureController) {
         Lab.log("delegate willStop")
+        DispatchQueue.main.async {
+            self.closing = true
+            self.pendingTap?.cancel()
+        }
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
@@ -399,11 +411,17 @@ extension FloatingCharacter: AVPictureInPictureSampleBufferPlaybackDelegate {
     func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {
         Lab.log("delegate setPlaying \(playing)")
         DispatchQueue.main.async {
-            let now = CACurrentMediaTime()
-            guard now - self.lastTap > 2 else { return }
-            self.lastTap = now
-            Lab.log("TAP on the floating window's button")
-            AskPrompt.shared.ask(about: ScreenTracker.shared.center ?? .zero)
+            self.pendingTap?.cancel()
+            let tap = DispatchWorkItem { [weak self] in
+                guard let self, self.isActive, !self.closing else { return }
+                let now = CACurrentMediaTime()
+                guard now - self.lastTap > 2 else { return }
+                self.lastTap = now
+                Lab.log("TAP on the floating window's button")
+                AskPrompt.shared.ask(about: ScreenTracker.shared.center ?? .zero)
+            }
+            self.pendingTap = tap
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: tap)
         }
     }
 
