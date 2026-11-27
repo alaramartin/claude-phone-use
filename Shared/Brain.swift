@@ -1,42 +1,58 @@
 import Foundation
 import FoundationModels
 
-/// Answers questions about one screenshot. It reads the text on the screen
-/// once, then answers each question with Apple's on-device model, keeping one
-/// conversation so follow-up questions build on the earlier ones.
+/// Answers questions about one screenshot with Apple's on-device model. It
+/// gets the text on the screen once, then keeps the conversation so that
+/// follow-up questions are about what was just discussed.
 final class Brain: @unchecked Sendable {
     static let instructions = """
         You answer questions about what is on the user's phone screen. The text recognized on the screen \
-        is given in the first message. Answer in at most three short sentences, plainly. If the screen \
-        text does not contain the answer, say so.
+        is given in the first message. Answer in at most three short sentences, plainly.
+        Follow-up questions such as "what is that", "tell me more" or "why" are about the thing discussed \
+        in the previous answer. Answer them about that thing.
+        When the screen text is enough, answer from it. When it is not, answer from general knowledge and \
+        say that this part is not on the screen. If you don't know, say so.
         """
+
+    /// The model with the guardrails for working on text the user supplies,
+    /// which here is the text of their own screen.
+    static let model = SystemLanguageModel(guardrails: .permissiveContentTransformations)
+
+    /// How long the card waits for the app to hand over the screen text
+    /// before reading the picture itself.
+    static let handoverLimit: TimeInterval = 2.5
 
     /// Where the screen text came from, or why there is none.
     enum Screen {
-        /// Read before the card opened and handed over with the notification.
-        case given(String)
+        /// Read by the app and handed over after `waited` seconds.
+        case handed(String, waited: Double)
         /// Read here from the picture, taking `seconds`.
         case recognized(String, seconds: Double)
         case noPicture
         case failed(String)
     }
 
+    private struct Turn {
+        let question: String
+        let answer: String
+    }
+
     private let screen: Task<Screen, Never>
     private var session: LanguageModelSession?
-    private var sentScreen = false
+    private var turns: [Turn] = []
     private let log: (String) -> Void
 
-    /// Uses `screenText` when it is given. Otherwise starts reading the text
-    /// in the picture at `imageURL` straight away, off the main thread.
-    init(screenText: String?, imageURL: URL?, log: @escaping (String) -> Void = { _ in }) {
+    /// Waits up to `handoverLimit` for the app to hand over the text for
+    /// `askID`. If it doesn't arrive, reads the text in the picture at
+    /// `imageURL`, off the main thread.
+    init(askID: String?, imageURL: URL?, log: @escaping (String) -> Void = { _ in }) {
         self.log = log
-        if let screenText {
-            screen = Task { .given(screenText) }
-            return
-        }
-        let data = imageURL.flatMap(Self.read)
         screen = Task.detached(priority: .userInitiated) {
-            guard let data else { return .noPicture }
+            let start = Date()
+            if let askID, let text = await ScreenDrop.wait(for: askID, limit: Self.handoverLimit) {
+                return .handed(text, waited: Date().timeIntervalSince(start))
+            }
+            guard let data = imageURL.flatMap(Self.read) else { return .noPicture }
             switch ScreenReader.read(data) {
             case .text(let text, let seconds): return .recognized(text, seconds: seconds)
             case .failed(let reason): return .failed(reason)
@@ -46,7 +62,7 @@ final class Brain: @unchecked Sendable {
 
     /// Whether Apple's on-device model can answer, in plain words.
     static var modelStatus: String {
-        switch SystemLanguageModel.default.availability {
+        switch model.availability {
         case .available: return "Apple's on-device model is ready"
         case .unavailable(.deviceNotEligible): return "this device can't run Apple's model"
         case .unavailable(.appleIntelligenceNotEnabled): return "Apple Intelligence is turned off"
@@ -57,14 +73,13 @@ final class Brain: @unchecked Sendable {
 
     /// The model's state, in words, for the log.
     static var modelState: String {
-        switch SystemLanguageModel.default.availability {
+        switch model.availability {
         case .available: return "available"
         case .unavailable(let reason): return "unavailable (\(reason))"
         }
     }
 
-    /// The recognized screen, waiting for the recognition if it is still
-    /// running.
+    /// The screen text, waiting for it if it isn't there yet.
     func readScreen() async -> Screen {
         await screen.value
     }
@@ -74,50 +89,61 @@ final class Brain: @unchecked Sendable {
     func ask(_ question: String, partial: @escaping @MainActor (String) -> Void) async -> String {
         let screenText: String
         switch await screen.value {
-        case .given(let text), .recognized(let text, _): screenText = text
+        case .handed(let text, _), .recognized(let text, _): screenText = text
         case .noPicture: screenText = ""
         case .failed(let reason): return "I couldn't read the screen: \(reason)"
         }
 
-        let model = SystemLanguageModel.default
-        guard case .available = model.availability else {
+        guard case .available = Self.model.availability else {
             return Self.withoutModel(screenText)
         }
+        let reply: String
         do {
-            return try await answer(question, screenText: screenText, partial: partial)
-        } catch LanguageModelSession.GenerationError.exceededContextWindowSize {
-            log("brain: conversation too long, starting it again")
-            session = nil
-            sentScreen = false
+            reply = try await answer(question, screenText: screenText, fresh: false, partial: partial)
+        } catch {
+            log("brain: turn failed (\(Self.name(of: error))), trying again in a fresh session")
             do {
-                return try await answer(question, screenText: screenText, partial: partial)
+                reply = try await answer(question, screenText: screenText, fresh: true, partial: partial)
             } catch {
+                log("brain: fresh session failed too (\(Self.name(of: error)))")
                 return Self.words(for: error)
             }
-        } catch {
-            return Self.words(for: error)
         }
+        turns.append(Turn(question: question, answer: reply))
+        return reply
     }
 
+    /// Asks the model. The first question in a session carries the screen
+    /// text. A follow-up carries the previous question and answer, so it reads
+    /// on its own even if the model loses track of the transcript. A fresh
+    /// session starts over with the screen text and the whole conversation.
     private func answer(
-        _ question: String, screenText: String, partial: @escaping @MainActor (String) -> Void
+        _ question: String, screenText: String, fresh: Bool, partial: @escaping @MainActor (String) -> Void
     ) async throws -> String {
-        let session = self.session ?? LanguageModelSession(instructions: Self.instructions)
+        if fresh { session = nil }
+        let isNew = session == nil
+        let session = self.session ?? LanguageModelSession(model: Self.model, instructions: Self.instructions)
         self.session = session
-        let prompt: String
-        if sentScreen {
-            prompt = question
-        } else {
+
+        var prompt = ""
+        if isNew {
             let shown = screenText.isEmpty ? "(no text was found on the screen)" : screenText
-            prompt = "Text on the screen:\n\(shown)\n\nQuestion: \(question)"
+            prompt += "Text on the screen:\n\(shown)\n\n"
+            let earlier = turns.map { "Question: \($0.question)\nAnswer: \($0.answer)" }
+            if !earlier.isEmpty {
+                prompt += "Conversation so far:\n\(earlier.joined(separator: "\n\n"))\n\n"
+            }
+        } else if let last = turns.last {
+            prompt += "Previous question: \(last.question)\nYour answer: \(last.answer)\n\n"
         }
+        prompt += turns.isEmpty ? "Question: \(question)" : "Follow-up question: \(question)"
+
         var reply = ""
         for try await snapshot in session.streamResponse(to: prompt) {
             reply = snapshot.content
             let sofar = reply
             await partial(sofar)
         }
-        sentScreen = true
         return reply
     }
 
@@ -137,15 +163,27 @@ final class Brain: @unchecked Sendable {
         return "I can read the screen but can't answer yet: \(why). The screen says: \(start)"
     }
 
+    /// The error's case, for the log.
+    private static func name(of error: Error) -> String {
+        guard let error = error as? LanguageModelSession.GenerationError else { return "\(error)" }
+        switch error {
+        case .guardrailViolation(let context): return "guardrail: \(context.debugDescription)"
+        case .refusal(_, let context): return "refusal: \(context.debugDescription)"
+        case .exceededContextWindowSize: return "context window"
+        default: return "\(error)"
+        }
+    }
+
     private static func words(for error: Error) -> String {
         if let error = error as? LanguageModelSession.GenerationError {
             switch error {
-            case .guardrailViolation, .refusal: return "I can't help with that one."
+            case .guardrailViolation: return "Apple's model won't answer that one."
+            case .refusal: return "Apple's model declined to answer that one."
             case .unsupportedLanguageOrLocale: return "I can't answer in this language yet."
             case .rateLimited, .concurrentRequests: return "I'm busy for a moment. Ask again in a few seconds."
             case .assetsUnavailable: return "Apple's model isn't ready on this device yet."
             case .exceededContextWindowSize: return "That's more than I can hold at once. Close this and ask again."
-            default: break
+            default: return "Apple's model couldn't answer just now. Try again in a moment."
             }
         }
         return "Something went wrong: \(error.localizedDescription)"

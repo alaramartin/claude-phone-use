@@ -26,14 +26,15 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
 
     /// Shows the banner that expands into the chat. A screenshot goes with
     /// it as an attachment, for the chat to answer questions about. iOS moves
-    /// an attachment's file, so the banner gets a copy.
-    func show(screenshot: URL? = nil, screenText: String? = nil) {
+    /// an attachment's file, so the banner gets a copy. `askID` names the
+    /// keychain item the screen text will arrive in.
+    func show(screenshot: URL? = nil, askID: String? = nil) {
         let content = UNMutableNotificationContent()
         content.title = "Claude"
         content.body = "Ask about this"
         content.categoryIdentifier = Self.category
-        if let screenText {
-            content.userInfo = [ScreenReader.userInfoKey: screenText]
+        if let askID {
+            content.userInfo = [ScreenDrop.askIDKey: askID]
         }
         if let screenshot, let attachment = Self.attachment(copying: screenshot) {
             content.attachments = [attachment]

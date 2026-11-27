@@ -19,10 +19,16 @@ targets:
       - Shared
     dependencies:
       - target: PhoneUseChat
+    entitlements:
+      path: App/PhoneUse.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)dev.alara.phoneuse.shared
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Claude Phone
+        PhoneUseKeychainGroup: $(AppIdentifierPrefix)dev.alara.phoneuse.shared
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
@@ -42,10 +48,16 @@ targets:
     dependencies:
       - sdk: UserNotifications.framework
       - sdk: UserNotificationsUI.framework
+    entitlements:
+      path: Chat/PhoneUseChat.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)dev.alara.phoneuse.shared
     info:
       path: Chat/Info.plist
       properties:
         CFBundleDisplayName: Claude Phone
+        PhoneUseKeychainGroup: $(AppIdentifierPrefix)dev.alara.phoneuse.shared
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ChatViewController

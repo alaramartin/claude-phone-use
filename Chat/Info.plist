@@ -38,5 +38,7 @@
 		<key>NSExtensionPrincipalClass</key>
 		<string>$(PRODUCT_MODULE_NAME).ChatViewController</string>
 	</dict>
+	<key>PhoneUseKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)dev.alara.phoneuse.shared</string>
 </dict>
 </plist>

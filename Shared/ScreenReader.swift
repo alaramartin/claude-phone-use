@@ -6,9 +6,6 @@ enum ScreenReader {
     /// How much of the screen text is kept. The on-device model's context is
     /// about 4,000 tokens, shared by the screen text and the conversation.
     static let budget = 6000
-    /// The chat notification's `userInfo` key for text read before the card
-    /// opens.
-    static let userInfoKey = "screenText"
 
     enum Outcome {
         /// The recognized text, cut to `budget`, and how long recognition took.

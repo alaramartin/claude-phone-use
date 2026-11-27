@@ -18,31 +18,29 @@ struct AskAboutScreenIntent: AppIntent {
 
 /// Turns a screenshot into a chat banner.
 enum Ask {
-    /// How long reading the screen may hold up the banner. If reading takes
-    /// longer, the card reads the picture itself.
-    static let readingLimit = 2.5
+    /// The longest the app spends reading one screen.
+    static let readingLimit = 10.0
 
-    /// Keeps the screenshot in `Documents/asks/`, reads the text on it and
-    /// puts up the chat banner with both. Pulling the banner down opens the
-    /// chat card, where the question is typed and answered.
+    /// Keeps the screenshot in `Documents/asks/` and puts up the chat banner
+    /// with it at once. Then reads the text on it and hands the text to the
+    /// chat card through the keychain. Returns when the text is handed over,
+    /// so the Shortcuts action keeps the app running until then.
     static func about(_ png: Data) async {
         guard let file = save(png) else {
             Lab.log("ask: screenshot could not be saved")
             return
         }
-        let screenText: String?
+        let askID = UUID().uuidString
+        ChatNotice.shared.show(screenshot: file, askID: askID)
         switch await ScreenReader.read(png, within: readingLimit) {
         case .text(let text, let seconds):
-            Lab.log("ask: read \(text.count) characters in \(String(format: "%.2f", seconds)) s")
-            screenText = text
+            let status = ScreenDrop.put(text, for: askID)
+            Lab.log("ask: read \(text.count) characters in \(String(format: "%.2f", seconds)) s, handed over with status \(status)")
         case .failed(let reason):
             Lab.log("ask: reading failed: \(reason)")
-            screenText = nil
         case nil:
-            Lab.log("ask: reading took too long, the card will read the picture")
-            screenText = nil
+            Lab.log("ask: reading took longer than \(readingLimit) s")
         }
-        ChatNotice.shared.show(screenshot: file, screenText: screenText)
     }
 
     private static func save(_ data: Data) -> URL? {
