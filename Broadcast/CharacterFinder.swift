@@ -88,7 +88,43 @@ struct CharacterFinder {
         return (best.minX * scale, best.minY * scale, (best.maxX - best.minX + 1) * scale, (best.maxY - best.minY + 1) * scale)
     }
 
-    private mutating func visit(_ cell: Int) {
+    /// The character's body located to two pixels: its left, right and top
+    /// edges. The row through its arms and the column through its middle are
+    /// solid body colour, so each edge is where that colour stops.
+    func edges(of coarse: (x: Int, y: Int, width: Int, height: Int), in buffer: CVPixelBuffer) -> (left: Int, right: Int, top: Int)? {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard
+            let lumaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
+            let chromaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1)
+        else { return nil }
+        let lumaRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let chromaRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+        let chromaWidth = CVPixelBufferGetWidthOfPlane(buffer, 1)
+        let chromaHeight = CVPixelBufferGetHeightOfPlane(buffer, 1)
+        let lumaPointer = lumaBase.assumingMemoryBound(to: UInt8.self)
+        let chromaPointer = chromaBase.assumingMemoryBound(to: UInt8.self)
+
+        func isBody(_ column: Int, _ row: Int) -> Bool {
+            guard column >= 0, row >= 0, column < chromaWidth, row < chromaHeight else { return false }
+            let sample = chromaPointer + row * chromaRow + column * 2
+            return cb.contains(sample[0]) && cr.contains(sample[1]) && luma.contains(lumaPointer[row * 2 * lumaRow + column * 2])
+        }
+
+        let middle = (coarse.x + coarse.width / 2) / 2
+        let armRow = (coarse.y + coarse.height * 4 / 9) / 2
+        guard isBody(middle, armRow) else { return nil }
+        var left = middle
+        while isBody(left - 1, armRow) { left -= 1 }
+        var right = middle
+        while isBody(right + 1, armRow) { right += 1 }
+        let bodyMiddle = (left + right + 1) / 2
+        var top = armRow
+        while isBody(bodyMiddle, top - 1) { top -= 1 }
+        return (left * 2, (right + 1) * 2, top * 2)
+    }
+
+        private mutating func visit(_ cell: Int) {
         guard grid[cell], !visited[cell] else { return }
         visited[cell] = true
         stack.append(cell)

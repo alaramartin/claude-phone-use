@@ -21,12 +21,10 @@ final class FloatingCharacter: NSObject, ObservableObject {
     private var frameWidth = 240
     private weak var content: FloatingContentView?
     private var messageTimer: Timer?
-    private var lastTap: TimeInterval = 0
-    /// A button press on the floating window waits half a second before it
-    /// counts as a tap, because the system sends the same call when the
-    /// window is closing.
-    private var pendingTap: DispatchWorkItem?
-    private var closing = false
+    private var frameRatio = 1
+    /// Set when the app itself asks for the window to close, so that the
+    /// system handing the screen back isn't taken for a tap on the character.
+    private var stopRequestedByApp = false
     private let shape = ScreenLink.Sender(channel: ScreenLink.shapeChannel)
     private let framesPerSecond = 12
     private let renderQueue = DispatchQueue(label: "phoneuse.render")
@@ -131,7 +129,19 @@ final class FloatingCharacter: NSObject, ObservableObject {
 
     func land() {
         Lab.log("land requested")
+        stopRequestedByApp = true
         controller?.stopPictureInPicture()
+    }
+
+    /// Asks the system to close the floating window and bring the app on
+    /// screen, the way a tap on the window does.
+    func summonApp() {
+        guard let proxy else {
+            Lab.log("summon: no window manager")
+            return
+        }
+        let sent = PUSendBool(proxy, "stopPictureInPictureAndRestoreUserInterface:", true)
+        Lab.log("summon requested, sent=\(sent) app state=\(UIApplication.shared.applicationState.rawValue)")
     }
 
     /// Closes the floating window without bringing the app on screen. Works
@@ -142,8 +152,6 @@ final class FloatingCharacter: NSObject, ObservableObject {
             controller?.stopPictureInPicture()
             return
         }
-        closing = true
-        pendingTap?.cancel()
         let sent = PUSendBool(proxy, "stopPictureInPictureAndRestoreUserInterface:", false)
         Lab.log("dismiss requested, sent=\(sent)")
         if !sent { controller?.stopPictureInPicture() }
@@ -189,6 +197,7 @@ final class FloatingCharacter: NSObject, ObservableObject {
                 window.addSubview(content)
                 self.content = content
                 Lab.log("content view added to floating window")
+                publishShape()
             }
             WindowProbe.shared.watch(window)
         }
@@ -232,12 +241,38 @@ final class FloatingCharacter: NSObject, ObservableObject {
         }
     }
 
+    /// Tells the screen broadcast how wide and tall the floating window is.
+    func publishShape() {
+        let height = contentWindow?.bounds.height ?? 0
+        let pixels = Int((height * ScreenTracker.shared.pixelsPerPoint).rounded())
+        shape.send(ScreenLink.Shape(ratio: frameRatio, sidePixels: pixels).packed)
+    }
+
+    /// Shows the part of the display the floating window covers, behind the
+    /// character. Nil brings back the cream tile.
+    func showUnder(_ image: UIImage?) {
+        content?.under = image
+    }
+
+    /// Closes the floating window and starts it again half a second later.
+    /// The screen broadcast uses the gap to see what was behind the window.
+    func blink() {
+        guard isActive else { return }
+        Lab.log("blink: closing the window for a moment")
+        dismiss()
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            _ = await self.floatAndWait()
+        }
+    }
+
     private func setFrameWidth(_ width: Int) {
         renderQueue.async {
             guard self.frameWidth != width else { return }
             self.frameWidth = width
             self.pool = nil
-            self.shape.send(UInt64(width / self.side))
+            self.frameRatio = width / self.side
+            DispatchQueue.main.async { self.publishShape() }
             Lab.log("frame size \(width)x\(self.side)")
         }
     }
@@ -259,11 +294,7 @@ final class FloatingCharacter: NSObject, ObservableObject {
         }
         describe(window, 0)
         func clear(_ view: UIView) {
-            if let content = view as? FloatingContentView {
-                content.backgroundColor = transparent ? .clear : UIColor(cgColor: Mascot.tileColor)
-                content.character.showsTile = !transparent
-                return
-            }
+            if view is FloatingContentView { return }
             if view is TouchProbeView { return }
             view.isOpaque = !transparent
             view.backgroundColor = transparent ? .clear : .black
@@ -372,7 +403,7 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
         Lab.log("delegate didStart")
-        DispatchQueue.main.async { self.closing = false }
+        stopRequestedByApp = false
         answerStart(true)
         reportCapabilities()
         reportWindows()
@@ -386,10 +417,6 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerWillStopPictureInPicture(_ controller: AVPictureInPictureController) {
         Lab.log("delegate willStop")
-        DispatchQueue.main.async {
-            self.closing = true
-            self.pendingTap?.cancel()
-        }
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
@@ -403,26 +430,20 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
         restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void
     ) {
         Lab.log("delegate restoreUserInterface")
-        completionHandler(true)
+        DispatchQueue.main.async {
+            if self.stopRequestedByApp {
+                self.stopRequestedByApp = false
+            } else {
+                MainActor.assumeIsolated { Stage.shared.open() }
+            }
+            completionHandler(true)
+        }
     }
 }
 
 extension FloatingCharacter: AVPictureInPictureSampleBufferPlaybackDelegate {
     func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {
         Lab.log("delegate setPlaying \(playing)")
-        DispatchQueue.main.async {
-            self.pendingTap?.cancel()
-            let tap = DispatchWorkItem { [weak self] in
-                guard let self, self.isActive, !self.closing else { return }
-                let now = CACurrentMediaTime()
-                guard now - self.lastTap > 2 else { return }
-                self.lastTap = now
-                Lab.log("TAP on the floating window's button")
-                AskPrompt.shared.ask(about: ScreenTracker.shared.center ?? .zero)
-            }
-            self.pendingTap = tap
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: tap)
-        }
     }
 
     func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
@@ -435,6 +456,7 @@ extension FloatingCharacter: AVPictureInPictureSampleBufferPlaybackDelegate {
 
     func pictureInPictureController(_ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {
         Lab.log("delegate renderSize \(newRenderSize.width)x\(newRenderSize.height)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.publishShape() }
     }
 
     func pictureInPictureController(

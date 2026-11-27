@@ -12,7 +12,7 @@ enum Mascot {
 
     private static let cycle = 9.0
 
-    static func draw(in ctx: CGContext, side: Int, time: Double, tile: Bool = true) {
+    static func draw(in ctx: CGContext, side: Int, time: Double, tile: Bool = true, steady: Bool = false) {
         let s = CGFloat(side)
         if tile {
             ctx.setFillColor(tileColor)
@@ -29,8 +29,8 @@ enum Mascot {
         var top = (s - cell * 9) / 2
         let left = (s - cell * 14) / 2
 
-        if sin(time * 2 * .pi / 1.6) < 0 { top += quarter }
-        if (7.6..<8.1).contains(phase) {
+        if !steady, sin(time * 2 * .pi / 1.6) < 0 { top += quarter }
+        if !steady, (7.6..<8.1).contains(phase) {
             let lift = sin(.pi * (phase - 7.6) / 0.5) * 1.5 * Double(cell)
             top -= (CGFloat(lift) / quarter).rounded() * quarter
         }

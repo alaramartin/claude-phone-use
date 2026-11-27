@@ -63,8 +63,13 @@ struct LabScreen: View {
                     Button("Clear") { character.setTransparent(true) }
                     Button("Tile") { character.setTransparent(false) }
                     Button("Say") { character.say("How about: \u{201C}Sounds good, see you at 7!\u{201D}") }
-                    Button("Ask") { AskPrompt.shared.ask(about: .zero) }
                     Button("Shrink") { character.shrink(ratio: 6) }
+                    Button("Summon in 5 s") {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { character.summonApp() }
+                    }
+                    Button("Open Safari in 3 s") {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { AppSwitcher.open("com.apple.mobilesafari") }
+                    }
                 }
                 .buttonStyle(.bordered)
                 .font(.footnote)

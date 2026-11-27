@@ -52,7 +52,7 @@ final class WindowProbe {
     }
 
     func watch(_ window: UIWindow) {
-        guard !watched.contains(where: { $0 === window }) else { return }
+        guard timer != nil, !watched.contains(where: { $0 === window }) else { return }
         watched.append(window)
         forced.append(ObjectIdentifier(window))
         Lab.log("watching \(Self.name(window)) frame=\(window.frame) hidden=\(window.isHidden)")

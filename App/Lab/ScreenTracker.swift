@@ -12,12 +12,10 @@ final class ScreenTracker: ObservableObject {
     @Published private(set) var drop: CGPoint?
 
     private var receivers: [ScreenLink.Receiver] = []
-    private var pixelsPerPoint: CGFloat = UIScreen.main.scale
+    private(set) var pixelsPerPoint: CGFloat = UIScreen.main.scale
     private var path: [(time: TimeInterval, center: CGPoint)] = []
     private var restTimer: Timer?
-    private let capture = ScreenLink.Sender(channel: ScreenLink.captureChannel)
-    private var drops = 0
-    private var inbox: FrameInbox?
+    private var inlet: Wire.Inlet?
 
     func start() {
         guard receivers.isEmpty else { return }
@@ -27,37 +25,37 @@ final class ScreenTracker: ObservableObject {
         receivers.append(ScreenLink.Receiver(channel: ScreenLink.characterChannel) { [weak self] value in
             self?.characterMoved(ScreenLink.Sighting(packed: value))
         })
-        let inbox = FrameInbox { [weak self] kind, width, height, pixels in
-            DispatchQueue.main.async { self?.frameArrived(kind: kind, width: width, height: height, pixels: pixels) }
+        let inlet = Wire.Inlet { [weak self] kind, first, second, bytes in
+            DispatchQueue.main.async { self?.received(kind: kind, first, second, bytes) }
         }
         do {
-            try inbox.start()
-            self.inbox = inbox
+            try inlet.start()
+            self.inlet = inlet
         } catch {
-            Lab.log("frame inbox failed to start: \(error)")
+            Lab.log("wire failed to start: \(error)")
         }
     }
 
-    /// Saves a frame the extension sent for the latest drop as a PPM image
-    /// in the app's documents.
-    private func frameArrived(kind: UInt32, width: Int, height: Int, pixels: Data) {
-        let files = FileManager.default
-        let folder = files.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("drops")
-        try? files.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = "\(drops)-\(kind == FramePost.release ? "release" : "under").ppm"
-        var data = Data("P6\n\(width) \(height)\n255\n".utf8)
-        data.append(pixels)
-        do {
-            try data.write(to: folder.appendingPathComponent(name), options: .atomic)
-            Lab.log("drop frame saved drops/\(name) \(width)x\(height)")
-        } catch {
-            Lab.log("drop frame not saved: \(error.localizedDescription)")
+    private func received(kind: UInt32, _ first: UInt32, _ second: UInt32, _ bytes: Data) {
+        switch kind {
+        case Wire.patch:
+            let width = Int(first >> 16), height = Int(first & 0xFFFF)
+            FloatingCharacter.shared.showUnder(Pictures.image(width: width, height: height, rgb: bytes))
+        case Wire.plate:
+            MainActor.assumeIsolated { Stage.shared.receivePlate(width: Int(first), height: Int(second), pixels: bytes) }
+        case Wire.frontApp:
+            if let identifier = String(data: bytes, encoding: .utf8) {
+                MainActor.assumeIsolated { Stage.shared.noteFrontApp(identifier) }
+            }
+        default:
+            break
         }
     }
 
     private func screenChanged(_ value: UInt64) {
         guard value != 0 else {
             isBroadcasting = false
+            FloatingCharacter.shared.showUnder(nil)
             Lab.log("broadcast ended")
             return
         }
@@ -67,7 +65,10 @@ final class ScreenTracker: ObservableObject {
         let code = String(bytes: [24, 16, 8, 0].map { UInt8(format >> $0 & 0xFF) }, encoding: .ascii) ?? "?"
         let bounds = UIScreen.main.bounds
         pixelsPerPoint = width / min(bounds.width, bounds.height)
+        let started = !isBroadcasting
         isBroadcasting = true
+        FloatingCharacter.shared.publishShape()
+        if started { FloatingCharacter.shared.blink() }
         Lab.log("broadcast frames \(Int(width))x\(Int(height)) format=\(code) pixelsPerPoint=\(pixelsPerPoint)")
     }
 
@@ -84,9 +85,6 @@ final class ScreenTracker: ObservableObject {
         let now = CACurrentMediaTime()
         path.append((now, point))
         if path.count > 600 { path.removeFirst(path.count - 600) }
-        Lab.log(String(
-            format: "track (%.1f, %.1f) size %.0fx%.0f", Double(point.x), Double(point.y),
-            Double(CGFloat(sighting.width) / pixelsPerPoint), Double(CGFloat(sighting.height) / pixelsPerPoint)))
 
         restTimer?.invalidate()
         restTimer = Timer.scheduledTimer(withTimeInterval: 0.35, repeats: false) { [weak self] _ in
@@ -137,14 +135,7 @@ final class ScreenTracker: ObservableObject {
         let kind = speeds[slowest] > 250 ? "FLICK" : "DROP"
         drop = kind == "DROP" ? release : nil
         if kind == "DROP" {
-            drops += 1
-            Lab.log("drop \(drops) requested frames")
-            capture.send(ScreenLink.CaptureRequest(
-                milliseconds: UInt64(path[slowest].time * 1000),
-                x: Int(release.x * pixelsPerPoint), y: Int(release.y * pixelsPerPoint)).packed)
-        }
-        if kind == "DROP", UIApplication.shared.applicationState != .active {
-            AskPrompt.shared.ask(about: release)
+            Task { @MainActor in Stage.shared.summon(forDropAt: release) }
         }
         Lab.log(String(
             format: "%@ (%.1f, %.1f) at %.0f pt/s, landed (%.1f, %.1f), %d samples", kind,

@@ -53,27 +53,31 @@ struct CleanPlate {
         copy(chromaBase, sourceRow: CVPixelBufferGetBytesPerRowOfPlane(buffer, 1), into: &chroma, rows: height / 2, rowScale: 2)
     }
 
-    /// RGB pixels of the plate around a point, clipped to the display.
-    func crop(centerX: Int, centerY: Int, width cropWidth: Int, height cropHeight: Int) -> (width: Int, height: Int, pixels: [UInt8])? {
-        guard width > 0 else { return nil }
-        let left = max(0, min(width - cropWidth, centerX - cropWidth / 2))
-        let top = max(0, min(height - cropHeight, centerY - cropHeight / 2))
-        let outWidth = min(cropWidth, width)
-        let outHeight = min(cropHeight, height)
-        var pixels = [UInt8](repeating: 0, count: outWidth * outHeight * 3)
-        var index = 0
-        for row in top..<top + outHeight {
-            let chromaRow = (row / 2) * width
-            for column in left..<left + outWidth {
-                let y = Float(luma[row * width + column])
-                let cb = Float(chroma[chromaRow + (column & ~1)]) - 128
-                let cr = Float(chroma[chromaRow + (column & ~1) + 1]) - 128
-                pixels[index] = UInt8(max(0, min(255, y + 1.5748 * cr)))
-                pixels[index + 1] = UInt8(max(0, min(255, y - 0.1873 * cb - 0.4681 * cr)))
-                pixels[index + 2] = UInt8(max(0, min(255, y + 1.8556 * cb)))
-                index += 3
+    /// RGB pixels of an area of the plate. Nil when the area reaches past
+    /// the display.
+    func pixels(left: Int, top: Int, width cropWidth: Int, height cropHeight: Int) -> [UInt8]? {
+        guard width > 0, cropWidth > 0, cropHeight > 0, left >= 0, top >= 0,
+            left + cropWidth <= width, top + cropHeight <= height
+        else { return nil }
+        var pixels = [UInt8](repeating: 0, count: cropWidth * cropHeight * 3)
+        pixels.withUnsafeMutableBufferPointer { out in
+            var index = 0
+            for row in top..<top + cropHeight {
+                let lumaRow = row * width
+                let chromaRow = (row / 2) * width
+                for column in left..<left + cropWidth {
+                    let y = Float(luma[lumaRow + column])
+                    let cb = Float(chroma[chromaRow + (column & ~1)]) - 128
+                    let cr = Float(chroma[chromaRow + (column & ~1) + 1]) - 128
+                    out[index] = UInt8(max(0, min(255, y + 1.5748 * cr)))
+                    out[index + 1] = UInt8(max(0, min(255, y - 0.1873 * cb - 0.4681 * cr)))
+                    out[index + 2] = UInt8(max(0, min(255, y + 1.8556 * cb)))
+                    index += 3
+                }
             }
         }
-        return (outWidth, outHeight, pixels)
+        return pixels
     }
+
+    var size: (width: Int, height: Int) { (width, height) }
 }

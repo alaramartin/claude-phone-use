@@ -11,9 +11,14 @@ final class CharacterView: UIView {
     var showsTile = true {
         didSet {
             backgroundColor = showsTile ? UIColor(cgColor: Mascot.tileColor) : .clear
+            isOpaque = showsTile
             draw()
         }
     }
+
+    /// A steady character keeps its body still and only blinks, walks its
+    /// legs and waves, so its outline on the display doesn't move.
+    var isSteady = false
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -45,7 +50,7 @@ final class CharacterView: UIView {
                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
                 bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { return }
-        Mascot.draw(in: context, side: side, time: CACurrentMediaTime() - startTime, tile: showsTile)
+        Mascot.draw(in: context, side: side, time: CACurrentMediaTime() - startTime, tile: showsTile, steady: isSteady)
         layer.contents = context.makeImage()
     }
 }
