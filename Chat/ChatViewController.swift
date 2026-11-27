@@ -10,7 +10,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     private let character = CharacterView(frame: .zero)
     private let field = UITextField()
     private let thread = UIScrollView()
-    private var entries: [(question: UILabel, answer: UILabel, copy: UIButton)] = []
+    private var entries: [(question: UILabel, answer: UILabel, copy: UIButton, act: UIButton)] = []
     private let ink = UIColor(red: 0.16, green: 0.15, blue: 0.14, alpha: 1)
     private let cream = UIColor(red: 0.98, green: 0.976, blue: 0.96, alpha: 1)
     private let orange = UIColor(red: 0.851, green: 0.467, blue: 0.341, alpha: 1)
@@ -72,6 +72,9 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     private var answering = false
     /// When the current answer's first words arrived.
     private var firstWords: Date?
+    /// The request that picks an action for the latest answer. A new
+    /// question cancels it, so it never holds up an answer.
+    private var picking: Task<Void, Never>?
 
     func didReceive(_ notification: UNNotification) {
         let content = notification.request.content
@@ -118,7 +121,11 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             entry.answer.frame = CGRect(x: 16, y: y, width: textWidth, height: said)
             y += said
             if !entry.copy.isHidden {
-                entry.copy.frame = CGRect(x: 16, y: y + 2, width: 80, height: 26)
+                entry.copy.frame = CGRect(x: 16, y: y + 2, width: 64, height: 26)
+                if !entry.act.isHidden {
+                    let size = entry.act.sizeThatFits(CGSize(width: textWidth - 64, height: 26))
+                    entry.act.frame = CGRect(x: 80, y: y + 2, width: min(size.width, textWidth - 64), height: 26)
+                }
                 y += 28
             }
         }
@@ -137,6 +144,8 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             return false
         }
         show("…", in: entry)
+        picking?.cancel()
+        picking = nil
         answering = true
         let started = Date()
         firstWords = nil
@@ -154,6 +163,9 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             self.focusField()
             let first = self.firstWords.map { String(format: "%.2f s", $0.timeIntervalSince(started)) } ?? "none streamed"
             NSLog("PhoneUseChat answered in %.2f s, first words %@", Date().timeIntervalSince(started), first)
+            if answer.fromModel, !answer.text.isEmpty {
+                self.pickAction(question: question, answer: answer.text, brain: brain, in: entry)
+            }
         }
         return false
     }
@@ -172,11 +184,46 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         copy.isHidden = true
         copy.tintColor = orange
         copy.contentHorizontalAlignment = .left
+        let act = UIButton(type: .system)
+        act.isHidden = true
+        act.tintColor = orange
+        act.contentHorizontalAlignment = .left
         thread.addSubview(asked)
         thread.addSubview(answer)
         thread.addSubview(copy)
-        entries.append((asked, answer, copy))
+        thread.addSubview(act)
+        entries.append((asked, answer, copy, act))
         return answer
+    }
+
+    /// Asks the model, after the answer is shown, whether the answer comes
+    /// with an action, and if so puts its button next to Copy.
+    private func pickAction(question: String, answer: String, brain: Brain, in label: UILabel) {
+        picking = Task { @MainActor [weak self] in
+            let started = Date()
+            let screenText: String
+            switch await brain.readScreen() {
+            case .handed(let text, _), .recognized(let text, _): screenText = text
+            case .noPicture, .failed: screenText = ""
+            }
+            let action = await ActionPicker.pick(question: question, answer: answer, screenText: screenText)
+            NSLog("PhoneUseChat action %@ picked in %.2f s", action?.label ?? "none", Date().timeIntervalSince(started))
+            guard let self, !Task.isCancelled, let action,
+                let button = self.entries.first(where: { $0.answer === label })?.act
+            else { return }
+            self.setCopyTitle(action.label, on: button)
+            button.addAction(UIAction { [weak self, weak button] _ in
+                guard let self, let button else { return }
+                Task { @MainActor in
+                    if let done = await ActionRunner.run(action, from: self) {
+                        self.setCopyTitle(done, on: button)
+                        self.view.setNeedsLayout()
+                    }
+                }
+            }, for: .touchUpInside)
+            button.isHidden = false
+            self.show(answer, in: label)
+        }
     }
 
     /// Shows the finished reply. When it is the model's answer, it gets a Copy

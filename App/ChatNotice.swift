@@ -14,6 +14,30 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.category, actions: [], intentIdentifiers: [], options: [])
         ])
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+        ) { _ in
+            Self.openHandedLink()
+        }
+    }
+
+    /// Opens a link the chat card handed over, when it brought the app
+    /// forward to open it.
+    static func openHandedLink() {
+        guard let url = Handoff.take() else { return }
+        if let action = AnswerAction(handoff: url), let kind = action.entityType {
+            Lab.log("chat: adding \(url.host ?? "") from the card")
+            Task { @MainActor in
+                let allowed = await AnswerSaver.requestAccess(for: kind)
+                Lab.log("chat: access allowed=\(allowed)")
+                if allowed { Lab.log("chat: \(AnswerSaver.save(action))") }
+            }
+            return
+        }
+        Lab.log("chat: opening a link from the card (\(url.scheme ?? ""))")
+        UIApplication.shared.open(url) { opened in
+            Lab.log("chat: link opened=\(opened)")
+        }
     }
 
     /// Asks for permission to show notifications. iOS only asks while the
@@ -62,5 +86,13 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
         completionHandler([.banner])
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        Self.openHandedLink()
+        completionHandler()
     }
 }

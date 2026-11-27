@@ -236,6 +236,15 @@ Using an answer anywhere, checked in the iPad simulator:
 - The keyboard reads the keychain item with Full Access off, so it doesn't ask for Full Access (`RequestsOpenAccess` is false). Not yet checked on the phone.
 - When the last keyboard used was Claude Phone, the card's own field opens with it too. The globe key switches back.
 
+Actions under answers, checked in the iPad simulator:
+
+- Once an answer has finished, the card makes a second request to the on-device model in its own session, with short instructions of its own and guided generation (`ActionChoice` in `Shared/AnswerAction.swift`). It sends the question, the answer and at most 1500 characters of screen text, and picks one action or none: message, email, call, directions, web search, open link, reminder or calendar event. It takes 1.3 to 2.0 seconds and runs after the answer, so the answer is no slower.
+- The pick is checked before a button appears. A recipient, phone number or link is kept only if it appears in the screen text, question or answer. Dates come from the user's own words through the system date detector, because the model gets weekdays wrong. A "Subject:" line at the top of a drafted email goes into the subject field.
+- The action is one button next to Copy, labelled by what it does ("Open in Messages", "Email it", "Search the web", "Add reminder", "Add to Calendar"). Nothing is sent or saved until it is tapped. Messages and mail open with the text filled in, and the user sends from there.
+- `extensionContext.open` works from the card for `sms:` and `https:` links. It refused `mailto:` because the simulator has no Mail app. When it refuses, the card puts the link in the keychain (`Shared/Handoff.swift`) and brings the app forward with `performNotificationDefaultAction()`, and the app opens it.
+- The card can't ask for Reminders or Calendar access: the request returns false at once with no prompt. It does share the app's access, so once the app has it the card saves reminders and events itself (`Shared/AnswerSaver.swift`). Until then it hands the reminder or event to the app, which asks for access and saves it. That needs `NSRemindersFullAccessUsageDescription` and `NSCalendarsWriteOnlyAccessUsageDescription` in the app target, which are not in `project.yml` yet; with them added by hand to a copy of the build, the prompt appeared and the reminder was saved for 9:00 the next day.
+- The answer model sometimes says it can't set reminders or add events while the button underneath does it.
+
 Tried and ruled out for the input:
 
 - A Control Center button running an intent with a required text parameter: no prompt appears (`LNActionExecutorErrorDomain` 2010). A control cannot ask for a value.
@@ -262,7 +271,7 @@ Open:
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`. It has three targets: the app, the Chat extension and the Keyboard extension.
 - `App` is the app: the home screen, the Shortcuts action `AskAboutScreenIntent` (with `Ask`, which saves the screenshot, reads its text and raises the banner), `ChatNotice` for the chat banner, `Lab` for `Documents/lab.log`, and the "character" symbol in `Assets.xcassets`.
 - `App/Character` draws the character. The Chat extension uses it too.
-- `Chat` is the chat card shown inside the expanded notification. It answers the questions.
+- `Chat` is the chat card shown inside the expanded notification. It answers the questions, and `ActionRunner` carries out the action under an answer.
 - `Keyboard` is the Claude Phone keyboard, which types the latest answer into any text field.
-- `Shared` is code the targets share: `ScreenReader` reads the text in a screenshot with Vision, `Brain` answers with Apple's on-device model, `ScreenDrop` hands the screen text from the app to the card, `Draft` keeps the latest answer for the keyboard, and `SharedKeychain` names the keychain access group they use. The keyboard compiles only `Draft` and `SharedKeychain`.
+- `Shared` is code the targets share: `ScreenReader` reads the text in a screenshot with Vision, `Brain` answers with Apple's on-device model, `ScreenDrop` hands the screen text from the app to the card, `Draft` keeps the latest answer for the keyboard, `AnswerAction` picks the action for an answer, `AnswerSaver` adds reminders and events, `Handoff` passes a link or an item from the card to the app, and `SharedKeychain` names the keychain access group they use. The keyboard compiles only `Draft` and `SharedKeychain`.
 - `scripts/phone.sh` builds, installs and launches on the iPhone and copies the lab log back.
