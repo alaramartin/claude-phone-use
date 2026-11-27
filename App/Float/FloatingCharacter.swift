@@ -22,6 +22,7 @@ final class FloatingCharacter: NSObject, ObservableObject {
     private weak var content: FloatingContentView?
     private var messageTimer: Timer?
     private var lastTap: TimeInterval = 0
+    private let shape = ScreenLink.Sender(channel: ScreenLink.shapeChannel)
     private let framesPerSecond = 12
     private let renderQueue = DispatchQueue(label: "phoneuse.render")
     private var timer: DispatchSourceTimer?
@@ -167,6 +168,7 @@ final class FloatingCharacter: NSObject, ObservableObject {
             guard self.frameWidth != width else { return }
             self.frameWidth = width
             self.pool = nil
+            self.shape.send(UInt64(width / self.side))
             Lab.log("frame size \(width)x\(self.side)")
         }
     }

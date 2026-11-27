@@ -55,20 +55,25 @@ Confirmed on the phone:
 - **The window's size is the user's.** After the 6:1 shrink test the square went to 63 points for a moment and then back to 279, the size it had before. The system returns to the size the user last pinched it to.
 - **Banners are hidden while the screen is shared.** With the broadcast running, prompts went straight to Notification Center. Settings, Notifications, Screen Sharing, Allow Notifications lets them show. The Mac also mirrors the phone's notifications unless Show on Mac is off for the app.
 
+- **Banners show during the broadcast** once Allow Notifications is on under Settings, Notifications, Screen Sharing.
+- **Drop points match the screen.** Eight drops were saved with the frame from the release moment, and the logged point sits on the character in every one (`build/phone/drops/sheet-release.png` after `scripts/phone.sh log`).
+- **A double tap on the window toggles its size.** After many taps the square sat at 279 points, most of the screen's width, and covered whatever it was dropped on. A pinch or another double tap brings it back.
+
 Built, not yet run on the phone:
 
-- **Frames at each drop.** The extension keeps the last two seconds of the display as quarter-size images. On a drop it sends the app the frame from the release moment and a half-size frame of the screen as it is afterwards, over a local connection on port 47611. The app saves them as `Documents/drops/<n>-release.ppm` and `<n>-after.ppm`, and `scripts/phone.sh log` copies them to `build/phone/drops`. An app group for sharing files was refused by the free account's provisioning from the command line.
+- **A clean picture of what is under the window.** The extension keeps a full-size copy of the display that each frame refreshes everywhere except the area the floating window covers, so that area holds what was last visible there. On a drop it sends the app a 720x480 pixel piece of it around the drop point, saved as `Documents/drops/<n>-under.ppm` beside `<n>-release.ppm`. Checked offline with two simulator screenshots: the window was left out and the app's own controls showed through. The extension sends frames to the app over a local connection on port 47611; an app group for sharing files was refused by the free account's provisioning from the command line.
 
 Not yet answered:
 
 - A pill at the drop point itself. The window returns to a corner, so the pill opens there.
 - Whether one tap can reach the app without the system's buttons showing first.
+- Whether the app can set the window's size itself.
 
 Next, in order:
 
-1. On the phone: drop on a few recognisable things, then compare each `DROP` point with the saved release frame.
+1. On the phone: drop on a few things and look at each `under` picture.
 2. Remove the dark backing so only the character shows.
-3. Crop the after-frame around the drop point for the model.
+3. Hand the `under` picture to the model in step 5.
 
 ## Layout
 

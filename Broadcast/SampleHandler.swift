@@ -10,6 +10,10 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var last: ScreenLink.Sighting?
     private var announcedSize = 0
     private var keeper = FrameKeeper()
+    private var plate = CleanPlate()
+    private var shapeReceiver: ScreenLink.Receiver?
+    private var windowRatio: CGFloat = 1
+    private var lastSeen: TimeInterval = 0
     private var captureReceiver: ScreenLink.Receiver?
     private let lock = NSLock()
     private var pendingCapture: UInt64?
@@ -23,16 +27,36 @@ final class SampleHandler: RPBroadcastSampleHandler {
             self.pendingCapture = value
             self.lock.unlock()
         }
+        shapeReceiver = ScreenLink.Receiver(channel: ScreenLink.shapeChannel, queue: .global()) { [weak self] value in
+            guard let self else { return }
+            self.lock.lock()
+            self.windowRatio = CGFloat(max(1, value))
+            self.lock.unlock()
+        }
     }
 
-    /// Sends the app the frame from the requested moment and the frame on
-    /// screen now.
-    private func capture(momentMilliseconds: UInt64, current buffer: CVPixelBuffer) {
-        if let then = keeper.frame(nearest: TimeInterval(momentMilliseconds) / 1000) {
+    /// The area of the display the floating window covers, worked out from
+    /// where the character is. The character is 14/20 of the window's height
+    /// wide and sits at the right end of a window that may be several times
+    /// wider than tall.
+    private func windowArea(around found: (x: Int, y: Int, width: Int, height: Int), ratio: CGFloat) -> CGRect {
+        let side = CGFloat(found.width) * 20 / 14
+        let centerX = CGFloat(found.x) + CGFloat(found.width) / 2
+        let centerY = CGFloat(found.y) + CGFloat(found.height) / 2
+        let margin = side * 0.2
+        return CGRect(
+            x: centerX + side / 2 - side * ratio - margin, y: centerY - side / 2 - margin,
+            width: side * ratio + margin * 2, height: side + margin * 2)
+    }
+
+    /// Sends the app the frame from the requested moment and the picture of
+    /// what lies under the requested point.
+    private func capture(_ request: ScreenLink.CaptureRequest) {
+        if let then = keeper.frame(nearest: TimeInterval(request.milliseconds) / 1000) {
             FramePost.send(kind: FramePost.release, width: then.width, height: then.height, pixels: then.pixels)
         }
-        if let now = FrameKeeper.image(from: buffer, step: 2) {
-            FramePost.send(kind: FramePost.after, width: now.width, height: now.height, pixels: now.pixels)
+        if let under = plate.crop(centerX: request.x, centerY: request.y, width: 720, height: 480) {
+            FramePost.send(kind: FramePost.under, width: under.width, height: under.height, pixels: under.pixels)
         }
     }
 
@@ -51,12 +75,20 @@ final class SampleHandler: RPBroadcastSampleHandler {
         lock.lock()
         let request = pendingCapture
         pendingCapture = nil
+        let ratio = windowRatio
         lock.unlock()
-        if let request {
-            capture(momentMilliseconds: request, current: buffer)
-        }
 
         let found = finder.find(in: buffer)
+        if let request {
+            capture(ScreenLink.CaptureRequest(packed: request))
+        }
+        let now = CACurrentMediaTime()
+        if let found {
+            lastSeen = now
+            plate.update(with: buffer, skipping: windowArea(around: found, ratio: ratio))
+        } else if now - lastSeen > 1 {
+            plate.update(with: buffer, skipping: nil)
+        }
         let sighting = found.map { ScreenLink.Sighting(x: $0.x, y: $0.y, width: $0.width, height: $0.height) }
             ?? ScreenLink.Sighting(x: 0, y: 0, width: 0, height: 0)
         if sighting != last {

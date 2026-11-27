@@ -8,9 +8,35 @@ import notify
 enum ScreenLink {
     static let characterChannel = "dev.alara.phoneuse.character"
     static let screenChannel = "dev.alara.phoneuse.screen"
-    /// App to extension: save the frame from this moment (milliseconds on the
-    /// system clock) and the current frame.
+    /// App to extension: send the frame from a moment and the picture under
+    /// a point. See `CaptureRequest`.
     static let captureChannel = "dev.alara.phoneuse.capture"
+    /// App to extension: how many times wider than tall the floating window is.
+    static let shapeChannel = "dev.alara.phoneuse.shape"
+
+    /// A moment on the system clock in milliseconds and a point in display
+    /// pixels, packed into one value.
+    struct CaptureRequest {
+        var milliseconds: UInt64
+        var x: Int
+        var y: Int
+
+        var packed: UInt64 {
+            (milliseconds & 0xFF_FFFF_FFFF) << 24 | UInt64(x & 0xFFF) << 12 | UInt64(y & 0xFFF)
+        }
+
+        init(milliseconds: UInt64, x: Int, y: Int) {
+            self.milliseconds = milliseconds
+            self.x = x
+            self.y = y
+        }
+
+        init(packed: UInt64) {
+            milliseconds = packed >> 24
+            x = Int(packed >> 12 & 0xFFF)
+            y = Int(packed & 0xFFF)
+        }
+    }
     /// Port on this device where the app receives saved frames.
     static let framePort: UInt16 = 47611
 
@@ -79,7 +105,7 @@ enum ScreenLink {
 /// RGB pixels.
 enum FramePost {
     static let release: UInt32 = 0
-    static let after: UInt32 = 1
+    static let under: UInt32 = 1
 
     static func send(kind: UInt32, width: Int, height: Int, pixels: [UInt8]) {
         var header = Data()

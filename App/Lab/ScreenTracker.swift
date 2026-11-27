@@ -44,7 +44,7 @@ final class ScreenTracker: ObservableObject {
         let files = FileManager.default
         let folder = files.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("drops")
         try? files.createDirectory(at: folder, withIntermediateDirectories: true)
-        let name = "\(drops)-\(kind == FramePost.release ? "release" : "after").ppm"
+        let name = "\(drops)-\(kind == FramePost.release ? "release" : "under").ppm"
         var data = Data("P6\n\(width) \(height)\n255\n".utf8)
         data.append(pixels)
         do {
@@ -139,7 +139,9 @@ final class ScreenTracker: ObservableObject {
         if kind == "DROP" {
             drops += 1
             Lab.log("drop \(drops) requested frames")
-            capture.send(UInt64(path[slowest].time * 1000))
+            capture.send(ScreenLink.CaptureRequest(
+                milliseconds: UInt64(path[slowest].time * 1000),
+                x: Int(release.x * pixelsPerPoint), y: Int(release.y * pixelsPerPoint)).packed)
         }
         if kind == "DROP", UIApplication.shared.applicationState != .active {
             AskPrompt.shared.ask(about: release)
