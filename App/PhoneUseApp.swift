@@ -9,6 +9,7 @@ struct PhoneUseApp: App {
         }
         ScreenTracker.shared.start()
         LabRemote.start()
+        ChatNotice.shared.start()
         FloatingCharacter.shared.arm()
         Task { @MainActor in CharacterSwitch.shared.start() }
     }

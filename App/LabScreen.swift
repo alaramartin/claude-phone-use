@@ -25,6 +25,7 @@ struct LabScreen: View {
                             character.land()
                         } else {
                             Listener.shared.requestAccess()
+                            ChatNotice.shared.requestAccess()
                             character.float()
                         }
                     }
@@ -65,6 +66,7 @@ struct LabScreen: View {
                     Button("Stash") { character.setStashed(true) }
                     Button("Unstash") { character.setStashed(false) }
                     Button("Report") { character.reportCapabilities() }
+                    Button("Chat") { ChatNotice.shared.show() }
                     Button("Pill") { Task { @MainActor in WindowPill.shared.toggle(at: nil, reason: "lab button") } }
                     Button("Shrink") { character.shrink(ratio: 6) }
                 }

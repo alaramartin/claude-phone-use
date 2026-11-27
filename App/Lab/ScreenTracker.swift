@@ -218,7 +218,7 @@ final class ScreenTracker: ObservableObject {
             format: "DROP (%.1f, %.1f) %@, landed (%.1f, %.1f)", Double(point.x), Double(point.y), how,
             Double(landed.x), Double(landed.y)))
         requestPlate()
-        Task { @MainActor in WindowPill.shared.open(at: point, reason: "drop") }
+        ChatNotice.shared.show()
     }
 
     /// Whether the window, centred on the character at this point, sits

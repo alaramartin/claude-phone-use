@@ -21,6 +21,7 @@ targets:
     dependencies:
       - target: PhoneUseBroadcast
       - target: PhoneUseControls
+      - target: PhoneUseChat
     info:
       path: App/Info.plist
       properties:
@@ -72,4 +73,31 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse.controls
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+  PhoneUseChat:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Chat
+      - Shared
+      - App/Float/Mascot.swift
+      - App/Float/CharacterView.swift
+    dependencies:
+      - sdk: UserNotifications.framework
+      - sdk: UserNotificationsUI.framework
+    info:
+      path: Chat/Info.plist
+      properties:
+        CFBundleDisplayName: Claude Phone
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.content-extension
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ChatViewController
+          NSExtensionAttributes:
+            UNNotificationExtensionCategory: phoneuse.chat
+            UNNotificationExtensionInitialContentSizeRatio: 0.2
+            UNNotificationExtensionDefaultContentHidden: true
+            UNNotificationExtensionUserInteractionEnabled: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse.chat
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"

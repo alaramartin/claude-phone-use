@@ -148,7 +148,27 @@ First check, from the Mac over the cable, with pymobiledevice3 11.65 in `build/t
 - **The accessibility tree is readable.** `developer accessibility list-items` lists the elements of the app in front with their labels and roles.
 - **Touch input is there but not reachable yet.** iOS 27 has `com.apple.coredevice.hid.universalhidservice` (tap, drag, type) and `com.apple.coredevice.displayservice` (screen stream). The tap command needs the display service, which comes with the iOS 27 developer disk image (27B52). The phone has the one Xcode 26.6 mounted (17F113).
 
-Next: mount the iOS 27 developer disk image, tap from the Mac, then find the floating window in the accessibility tree. After that, the same services from the phone itself through a loopback VPN.
+- **With the iOS 27 developer disk image mounted (27B52, `mounter auto-mount --replace`), touch input works from the Mac.** A tap started the floating window, a two-finger pinch took it from 279 points to its smallest, 124, and a one-second hold expanded a notification banner. `build/tools/ph.sh` wraps these in the phone's own points (`tap`, `hold`, `drag`, `home`, `type`, `shot`).
+- Named commands reach the app on the phone from the Mac: `xcrun devicectl device notification post --device <id> --name dev.alara.phoneuse.lab.float` (also `.chat`, `.pill`).
+
+Holds sent blind to the real phone twice landed on the wrong thing: once on an incoming message's banner, which opened its reply view, and once on a home screen widget, which opened its menu. Both were closed without choosing or typing anything. Touches on the phone are sent only after a screenshot shows the target, and anything that can be tried in the simulator is tried there.
+
+## The chat overlay
+
+`Chat` is a notification content extension: the view iOS shows inside an expanded notification, over whatever app is in front. `ChatViewController` draws the character and a text field, which takes focus and the keyboard, and shows the reply under it. The question goes to the app over a local connection (`ChatLink`, port 47612) and the reply comes back the same way. `ChatNotice` posts the banner; a drop posts it.
+
+Watched in the simulator: the banner, pulled down, becomes a pill with the character and a focused text field over the dimmed app. A typed question returned its reply in place.
+
+Not yet seen on the phone: the chat view there. On the phone it crashed on first load until the extension linked `UserNotificationsUI` explicitly, and has not been opened since.
+
+What it still needs from the user is the pull or hold on the banner. The phone can make that gesture itself once touch input runs from the phone and not the Mac.
+
+Next, in order:
+
+1. The chat view on the phone, opened by hand.
+2. Touch input from the phone itself: the same services the Mac reaches over the cable, reached by the app through a loopback VPN and a pairing record.
+3. With that: open the chat on a drop without the pull, pinch the window to its smallest at start, and read the accessibility tree for what is under the character.
+4. A tap on the character that stays in place.
 
 ## Layout
 
@@ -157,6 +177,7 @@ Next: mount the iOS 27 developer disk image, tap from the Mac, then find the flo
 - `App/Pill` has the pill, the listener and what the app draws inside the floating window.
 - `App/Lab` records what the phone exposes about the floating window and writes it to `Documents/lab.log` in the app's container. It also follows the character's position from the screen broadcast.
 - `Broadcast` is the screen broadcast extension. `ScreenFeed` finds the character in each frame of the display, notices the system dimming it, and keeps the picture of what is under the floating window.
+- `Chat` is the chat overlay shown inside an expanded notification.
 - `Controls` is the Control Center toggle.
 - `Shared` is what the app and its extensions have in common: the channels they talk over and the toggle's action.
 - `scripts/phone.sh` builds, installs and launches on the iPhone and copies the lab log back.
