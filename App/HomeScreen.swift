@@ -27,6 +27,7 @@ struct HomeScreen: View {
 
     @State private var notifications = "Checking notifications"
     @State private var trying = false
+    @State private var probing = false
 
     var body: some View {
         ScrollView {
@@ -83,6 +84,12 @@ struct HomeScreen: View {
                 .padding(.top, 8)
             stepList(keyboardSteps)
                 .padding(.top, 14)
+
+            Button("Developer services test") { probing = true }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Self.orange)
+                .padding(.top, 26)
+                .sheet(isPresented: $probing) { ServiceProbeView() }
         }
     }
 

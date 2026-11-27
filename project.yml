@@ -31,6 +31,13 @@ targets:
         CFBundleDisplayName: Claude Phone
         PhoneUseKeychainGroup: $(AppIdentifierPrefix)dev.alara.phoneuse.shared
         UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: Claude Phone checks whether it can reach this iPhone's own developer services over the local network.
+        NSBonjourServices:
+          - _remotepairing._tcp
+          - _remotepairing-manual-pairing._tcp
+          - _apple-mobdev2._tcp
+          - _remoted._tcp
+          - _apple-pairable._tcp
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
     settings:
