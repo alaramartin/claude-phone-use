@@ -4,7 +4,9 @@ import Foundation
 /// or by the LINK_HOST and LINK_RSD_PORT environment variables.
 public enum ServiceCommands {
     public static func register() {
+        #if os(macOS)
         Tool.commands["find-rsd"] = findRSD
+        #endif
         Tool.commands["probe"] = probe
         Tool.commands["ports"] = ports
         Tool.commands["apps"] = apps
@@ -83,6 +85,7 @@ public enum ServiceCommands {
 
     // MARK: Finding the device
 
+    #if os(macOS)
     /// `find-rsd`: the tunnel address devicectl reports and the RSD port among the Mac's open
     /// connections to it, checked with an RSD handshake.
     static func findRSD(_ arguments: [String]) async {
@@ -149,6 +152,7 @@ public enum ServiceCommands {
         }
         return ports.sorted { a, b in a < 60000 && b >= 60000 ? true : (a >= 60000 && b < 60000 ? false : a < b) }
     }
+    #endif
 
     // MARK: Handshake-only probes
 
