@@ -19,6 +19,7 @@ targets:
       - Shared
     dependencies:
       - target: PhoneUseChat
+      - target: PhoneUseKeyboard
     entitlements:
       path: App/PhoneUse.entitlements
       properties:
@@ -69,4 +70,34 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse.chat
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+  PhoneUseKeyboard:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Keyboard
+      - Shared/Draft.swift
+      - Shared/SharedKeychain.swift
+      - App/Character
+    entitlements:
+      path: Keyboard/PhoneUseKeyboard.entitlements
+      properties:
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)dev.alara.phoneuse.shared
+    info:
+      path: Keyboard/Info.plist
+      properties:
+        CFBundleDisplayName: Claude Phone
+        PhoneUseKeychainGroup: $(AppIdentifierPrefix)dev.alara.phoneuse.shared
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.keyboard-service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).KeyboardViewController
+          NSExtensionAttributes:
+            IsASCIICapable: false
+            PrefersRightToLeft: false
+            PrimaryLanguage: en-US
+            RequestsOpenAccess: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse.keyboard
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"

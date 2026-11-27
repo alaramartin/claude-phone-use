@@ -10,7 +10,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     private let character = CharacterView(frame: .zero)
     private let field = UITextField()
     private let thread = UIScrollView()
-    private var entries: [(question: UILabel, answer: UILabel)] = []
+    private var entries: [(question: UILabel, answer: UILabel, copy: UIButton)] = []
     private let ink = UIColor(red: 0.16, green: 0.15, blue: 0.14, alpha: 1)
     private let cream = UIColor(red: 0.98, green: 0.976, blue: 0.96, alpha: 1)
     private let orange = UIColor(red: 0.851, green: 0.467, blue: 0.341, alpha: 1)
@@ -117,6 +117,10 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             let said = entry.answer.sizeThatFits(CGSize(width: textWidth, height: 10_000)).height
             entry.answer.frame = CGRect(x: 16, y: y, width: textWidth, height: said)
             y += said
+            if !entry.copy.isHidden {
+                entry.copy.frame = CGRect(x: 16, y: y + 2, width: 80, height: 26)
+                y += 28
+            }
         }
         y += 14
         thread.contentSize = CGSize(width: width, height: y)
@@ -146,7 +150,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
                 self.show(sofar, in: entry)
             }
             self.answering = false
-            self.show(answer, in: entry)
+            self.finish(answer, in: entry)
             self.focusField()
             let first = self.firstWords.map { String(format: "%.2f s", $0.timeIntervalSince(started)) } ?? "none streamed"
             NSLog("PhoneUseChat answered in %.2f s, first words %@", Date().timeIntervalSince(started), first)
@@ -164,10 +168,53 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         answer.numberOfLines = 0
         answer.font = .systemFont(ofSize: 15)
         answer.textColor = ink
+        let copy = UIButton(type: .system)
+        copy.isHidden = true
+        copy.tintColor = orange
+        copy.contentHorizontalAlignment = .left
         thread.addSubview(asked)
         thread.addSubview(answer)
-        entries.append((asked, answer))
+        thread.addSubview(copy)
+        entries.append((asked, answer, copy))
         return answer
+    }
+
+    /// Shows the finished reply. When it is the model's answer, it gets a Copy
+    /// button and becomes the text the Claude keyboard types.
+    private func finish(_ reply: Brain.Reply, in answer: UILabel) {
+        if reply.fromModel, !reply.text.isEmpty,
+            let copy = entries.first(where: { $0.answer === answer })?.copy
+        {
+            let status = Draft.put(reply.text)
+            NSLog("PhoneUseChat answer kept for the keyboard with status %d", status)
+            setCopyTitle("Copy", on: copy)
+            copy.addAction(UIAction { [weak self, weak copy] _ in
+                guard let self, let copy else { return }
+                self.copyAnswer(reply.text, from: copy)
+            }, for: .touchUpInside)
+            copy.isHidden = false
+        }
+        show(reply.text, in: answer)
+    }
+
+    private func copyAnswer(_ text: String, from button: UIButton) {
+        UIPasteboard.general.string = text
+        let held = UIPasteboard.general.string == text
+        NSLog("PhoneUseChat copied %d characters, pasteboard holds them: %@", text.count, held ? "yes" : "no")
+        setCopyTitle("Copied", on: button)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak button] in
+            guard let self, let button else { return }
+            self.setCopyTitle("Copy", on: button)
+        }
+    }
+
+    private func setCopyTitle(_ title: String, on button: UIButton) {
+        let text = NSAttributedString(
+            string: title, attributes: [.font: UIFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: orange])
+        UIView.performWithoutAnimation {
+            button.setAttributedTitle(text, for: .normal)
+            button.layoutIfNeeded()
+        }
     }
 
     /// Puts `text` in an answer, grows the card up to its tallest and keeps

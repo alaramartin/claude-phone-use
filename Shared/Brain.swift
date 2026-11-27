@@ -108,18 +108,25 @@ final class Brain: @unchecked Sendable {
         await screen.value
     }
 
+    /// What `ask` returns: the text to show, and whether it is the model's
+    /// answer rather than a message about why there is none.
+    struct Reply {
+        let text: String
+        let fromModel: Bool
+    }
+
     /// Answers `question`. `partial` gets the reply so far while it is being
-    /// written, on the main thread. The returned string is the whole reply.
-    func ask(_ question: String, partial: @escaping @MainActor (String) -> Void) async -> String {
+    /// written, on the main thread. The returned reply is the whole of it.
+    func ask(_ question: String, partial: @escaping @MainActor (String) -> Void) async -> Reply {
         let screenText: String
         switch await screen.value {
         case .handed(let text, _), .recognized(let text, _): screenText = text
         case .noPicture: screenText = ""
-        case .failed(let reason): return "I couldn't read the screen: \(reason)"
+        case .failed(let reason): return Reply(text: "I couldn't read the screen: \(reason)", fromModel: false)
         }
 
         guard case .available = Self.model.availability else {
-            return Self.withoutModel(screenText)
+            return Reply(text: Self.withoutModel(screenText), fromModel: false)
         }
         let reply: String
         do {
@@ -130,11 +137,11 @@ final class Brain: @unchecked Sendable {
                 reply = try await answer(question, screenText: screenText, fresh: true, partial: partial)
             } catch {
                 log("brain: fresh session failed too (\(Self.name(of: error)))")
-                return Self.words(for: error)
+                return Reply(text: Self.words(for: error), fromModel: false)
             }
         }
         turns.append(Turn(question: question, answer: reply))
-        return reply
+        return Reply(text: reply, fromModel: true)
     }
 
     /// Asks the model. The first question in a session carries the screen

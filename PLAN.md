@@ -228,6 +228,14 @@ How it runs, checked end to end in the iPad simulator from Control Center over S
 3. `AskAboutScreenIntent` (`Shared/`) takes the screenshot from the step before it, saves it to `Documents/asks/<ms>.png` and calls `AskHook.showChat`, which the app fills at launch with `ChatNotice.shared.show()`.
 4. The chat banner appears, about 2.7 seconds after the tap in the simulator. Pulling it down opens the chat card (`Chat/ChatViewController.swift`): the character, a text field with the keyboard, and the reply under it. Closing it leaves nothing running.
 
+Using an answer anywhere, checked in the iPad simulator:
+
+- Each finished answer from the model has a Copy button under it in the card. It puts the answer on the pasteboard, and pasting it into Reminders works, so pasteboard writes work from the notification content extension.
+- The card also stores the answer as the latest one, a single keychain item in the shared access group (`Shared/Draft.swift`). Error messages and the "can't answer" text are not stored.
+- The Claude Phone keyboard (`Keyboard/`) shows that answer and types it into whatever field is active, in any app, with Insert. It also has space, delete (hold to repeat), return and the globe key. It is 200 points tall, reads the answer each time it appears and again every second while it is up, and uses about 19 MB.
+- The keyboard reads the keychain item with Full Access off, so it doesn't ask for Full Access (`RequestsOpenAccess` is false). Not yet checked on the phone.
+- When the last keyboard used was Claude Phone, the card's own field opens with it too. The globe key switches back.
+
 Tried and ruled out for the input:
 
 - A Control Center button running an intent with a required text parameter: no prompt appears (`LNActionExecutorErrorDomain` 2010). A control cannot ask for a value.
@@ -251,9 +259,10 @@ Open:
 
 ## Layout
 
-- `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`. It has two targets: the app and the Chat extension.
+- `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`. It has three targets: the app, the Chat extension and the Keyboard extension.
 - `App` is the app: the home screen, the Shortcuts action `AskAboutScreenIntent` (with `Ask`, which saves the screenshot, reads its text and raises the banner), `ChatNotice` for the chat banner, `Lab` for `Documents/lab.log`, and the "character" symbol in `Assets.xcassets`.
 - `App/Character` draws the character. The Chat extension uses it too.
 - `Chat` is the chat card shown inside the expanded notification. It answers the questions.
-- `Shared` is code the app and the Chat extension both compile: `ScreenReader` reads the text in a screenshot with Vision, and `Brain` answers with Apple's on-device model.
+- `Keyboard` is the Claude Phone keyboard, which types the latest answer into any text field.
+- `Shared` is code the targets share: `ScreenReader` reads the text in a screenshot with Vision, `Brain` answers with Apple's on-device model, `ScreenDrop` hands the screen text from the app to the card, `Draft` keeps the latest answer for the keyboard, and `SharedKeychain` names the keychain access group they use. The keyboard compiles only `Draft` and `SharedKeychain`.
 - `scripts/phone.sh` builds, installs and launches on the iPhone and copies the lab log back.

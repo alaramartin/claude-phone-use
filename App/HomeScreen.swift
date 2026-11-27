@@ -19,10 +19,33 @@ struct HomeScreen: View {
         "Add it to Control Center: +, Add a Control, Shortcut, choose Ask Claude",
     ]
 
+    private let keyboardSteps = [
+        "Settings, General, Keyboard, Keyboards, Add New Keyboard, Claude Phone",
+        "In any text field, tap the globe key until Claude Phone shows",
+        "Tap Insert to type Claude's latest answer",
+    ]
+
     @State private var notifications = "Checking notifications"
     @State private var trying = false
 
     var body: some View {
+        ScrollView {
+            setup
+                .padding(.horizontal, 24)
+                .padding(.bottom, 24)
+                .frame(maxWidth: 520, alignment: .leading)
+                .frame(maxWidth: .infinity)
+        }
+        .safeAreaInset(edge: .bottom) { tryBar }
+        .foregroundStyle(Self.ink)
+        .background(Self.cream.ignoresSafeArea())
+        .task { await checkNotifications() }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+            Task { await checkNotifications() }
+        }
+    }
+
+    private var setup: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 14) {
                 Character()
@@ -47,23 +70,24 @@ struct HomeScreen: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.top, 8)
 
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
-                    HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Text("\(index + 1).")
-                            .font(.system(size: 15, weight: .semibold).monospacedDigit())
-                            .foregroundStyle(Self.orange)
-                            .frame(width: 22, alignment: .trailing)
-                        Text(step)
-                            .font(.system(size: 15))
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .padding(.top, 14)
+            stepList(steps)
+                .padding(.top, 14)
 
-            Spacer(minLength: 24)
+            Text("Type answers anywhere")
+                .font(.system(size: 20, weight: .semibold))
+                .padding(.top, 26)
+            Text("The Claude Phone keyboard types Claude's latest answer into any text field.")
+                .font(.system(size: 15))
+                .foregroundStyle(Self.ink.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+            stepList(keyboardSteps)
+                .padding(.top, 14)
+        }
+    }
 
+    private var tryBar: some View {
+        VStack(spacing: 0) {
             Button(action: tryTheCard) {
                 Text(trying ? "Reading the screen…" : "Try the card")
                     .font(.system(size: 17, weight: .semibold))
@@ -82,14 +106,26 @@ struct HomeScreen: View {
                 .padding(.top, 12)
                 .padding(.bottom, 8)
         }
-        .foregroundStyle(Self.ink)
         .padding(.horizontal, 24)
-        .frame(maxWidth: 520, maxHeight: .infinity, alignment: .top)
+        .padding(.top, 12)
+        .frame(maxWidth: 520)
         .frame(maxWidth: .infinity)
         .background(Self.cream.ignoresSafeArea())
-        .task { await checkNotifications() }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            Task { await checkNotifications() }
+    }
+
+    private func stepList(_ steps: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(steps.enumerated()), id: \.offset) { index, step in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("\(index + 1).")
+                        .font(.system(size: 15, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(Self.orange)
+                        .frame(width: 22, alignment: .trailing)
+                    Text(step)
+                        .font(.system(size: 15))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
         }
     }
 

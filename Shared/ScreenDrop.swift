@@ -12,18 +12,12 @@ enum ScreenDrop {
 
     private static let service = "dev.alara.phoneuse.screen"
 
-    /// The access group, with the team prefix filled in at build time. It is
-    /// in each target's Info.plist under `PhoneUseKeychainGroup`.
-    private static var group: String? {
-        Bundle.main.object(forInfoDictionaryKey: "PhoneUseKeychainGroup") as? String
-    }
-
     private static func base(_ id: String? = nil) -> [String: Any] {
         var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
         ]
-        if let group { query[kSecAttrAccessGroup as String] = group }
+        if let group = SharedKeychain.group { query[kSecAttrAccessGroup as String] = group }
         if let id { query[kSecAttrAccount as String] = id }
         return query
     }
