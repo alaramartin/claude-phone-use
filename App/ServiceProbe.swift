@@ -50,11 +50,13 @@ final class ProbeRun: @unchecked Sendable {
         "_apple-pairable._tcp",
     ]
     static let unixSockets = ["/var/run/lockdown.sock", "/var/run/usbmuxd"]
+    static let remotePairingPort: UInt16 = 49152
     static let timeout: TimeInterval = 3
 
     private let report: @Sendable (String) -> Void
     private let tally = Tally()
     private var localNetworkDenied = false
+    private var remotePairingResults: [NWBrowser.Result] = []
 
     init(report: @escaping @Sendable (String) -> Void) {
         self.report = report
@@ -69,11 +71,13 @@ final class ProbeRun: @unchecked Sendable {
         await probeBonjour()
         probeUnixSockets()
         probeLockdownFromOtherSources(targets)
+        await probeRemotePairing(targets)
         report("summary: lockdownd opened \(tally["lockdown opened"])/\(tally["lockdown tried"]), "
             + "QueryType answered \(tally["QueryType answered"]); "
             + "RSD opened \(tally["rsd opened"])/\(tally["rsd tried"]); "
             + "bonjour found \(tally["bonjour found"]), opened \(tally["bonjour opened"]); "
             + "lockdownd from another local source opened \(tally["other source opened"])/\(tally["other source tried"]); "
+            + "remote pairing handshake answered \(tally["remotepairing answered"])/\(tally["remotepairing opened"]); "
             + "local network \(localNetworkDenied ? "denied" : "not denied")")
         return localNetworkDenied
     }
@@ -305,6 +309,7 @@ final class ProbeRun: @unchecked Sendable {
                 if outcome.hasPrefix("connected") { tally.add("bonjour opened") }
                 report("4 bonjour \(type) connect \(result.endpoint): \(outcome)")
             }
+            if type == "_remotepairing._tcp" { remotePairingResults = results }
         }
     }
 
@@ -347,6 +352,94 @@ final class ProbeRun: @unchecked Sendable {
             return ["\(label): \(outcome.text)", "\(label) \(reply)"]
         }
         lines.joined().forEach(report)
+    }
+
+    // MARK: 6. Remote pairing handshake
+
+    private func probeRemotePairing(_ targets: [LocalAddress]) async {
+        report("6 remotepairing: \(remotePairingResults.count) bonjour result(s), handshake wireProtocolVersion \(RemotePairing.wireProtocolVersion)")
+        var ports: Set<UInt16> = [Self.remotePairingPort]
+        for result in remotePairingResults {
+            let spoken = await speakOverBonjour(result)
+            spoken.lines.forEach(report)
+            if let port = spoken.port { ports.insert(port) }
+        }
+        let explicit = targets.filter { $0.interface == "lo0" || $0.interface == "en0" }
+        let combos = explicit.flatMap { target in ports.sorted().map { (target, $0) } }
+        if combos.isEmpty {
+            report("6 remotepairing: no loopback or en0 address to try")
+            return
+        }
+        let lines = Self.inParallel(combos) { self.speakOverSocket($0.0, port: $0.1) }
+        lines.joined().forEach(report)
+    }
+
+    /// Speaks the handshake over a Bonjour-resolved endpoint, whatever address
+    /// and port it resolves to. Returns the resolved port so the socket path
+    /// can try it too.
+    private func speakOverBonjour(_ result: NWBrowser.Result) async -> (lines: [String], port: UInt16?) {
+        let parameters = NWParameters(tls: nil, tcp: NWProtocolTCP.Options())
+        parameters.includePeerToPeer = true
+        let connection = FramedConnection(to: result.endpoint, using: parameters)
+        let opening = "6 remotepairing bonjour \(result.endpoint)"
+        if let error = await connection.ready(timeout: Self.timeout) {
+            connection.cancel()
+            return (["\(opening): \(error)"], nil)
+        }
+        tally.add("remotepairing opened")
+        let label = "6 remotepairing \(connection.resolvedRemote) on \(connection.resolvedInterfaces)"
+        var lines = ["\(opening): connected, resolved \(connection.resolvedRemote) on \(connection.resolvedInterfaces)"]
+        let port = connection.resolvedPort
+        if let error = await connection.send(RemotePairing.handshakeFrame()) {
+            connection.cancel()
+            lines.append("\(label) handshake not sent: \(error)")
+            return (lines, port)
+        }
+        let reply = await connection.readFrame(until: Date().addingTimeInterval(Self.timeout))
+        guard let body = reply.body else {
+            connection.cancel()
+            lines.append("\(label) \(reply.note)")
+            return (lines, port)
+        }
+        tally.add("remotepairing answered")
+        lines.append("\(label) \(reply.note)")
+        lines.append(contentsOf: RemotePairing.describe(label: label, body: body))
+        let follow = await connection.readFrame(until: Date().addingTimeInterval(Self.timeout))
+        lines.append(contentsOf: Self.followUpLines(label: label, frame: follow))
+        connection.cancel()
+        return (lines, port)
+    }
+
+    private func speakOverSocket(_ target: LocalAddress, port: UInt16) -> [String] {
+        let address = Sock.with(port: port, target.storage)
+        let label = "6 remotepairing \(Sock.text(address))"
+        let outcome = Sock.connect(to: address, timeout: Self.timeout)
+        guard case .connected(let fd, let text) = outcome else { return ["\(label): \(outcome.text)"] }
+        defer { close(fd) }
+        tally.add("remotepairing opened")
+        var lines = ["\(label): \(text)"]
+        if let failure = Sock.sendAll(fd, RemotePairing.handshakeFrame(), until: Date().addingTimeInterval(Self.timeout)) {
+            lines.append("\(label) handshake not sent: \(failure)")
+            return lines
+        }
+        let reply = RemotePairing.readFrame(fd, until: Date().addingTimeInterval(Self.timeout))
+        guard let body = reply.body else {
+            lines.append("\(label) \(reply.note)")
+            return lines
+        }
+        tally.add("remotepairing answered")
+        lines.append("\(label) \(reply.note)")
+        lines.append(contentsOf: RemotePairing.describe(label: label, body: body))
+        let follow = RemotePairing.readFrame(fd, until: Date().addingTimeInterval(Self.timeout))
+        lines.append(contentsOf: Self.followUpLines(label: label, frame: follow))
+        return lines
+    }
+
+    private static func followUpLines(label: String, frame: (body: Data?, note: String)) -> [String] {
+        guard let body = frame.body else {
+            return ["\(label) no follow-up within \(Int(timeout)) s: \(frame.note)"]
+        }
+        return ["\(label) follow-up \(frame.note)"] + RemotePairing.describe(label: "\(label) follow-up", body: body)
     }
 
     /// Runs blocking socket work on up to 32 threads at once, so addresses
@@ -394,6 +487,187 @@ final class Tally: @unchecked Sendable {
 
     func add(_ key: String) { counts.update { $0[key, default: 0] += 1 } }
     subscript(key: String) -> Int { counts.get()[key, default: 0] }
+}
+
+/// The CoreDevice remote pairing protocol as a client speaks it on the
+/// `_remotepairing._tcp` TCP stream: a nine-byte `RPPairing` magic, a
+/// big-endian 16-bit body length, then that many bytes of UTF-8 JSON. The
+/// only message built here is the opening handshake an unpaired host sends;
+/// it does not start pair-setup or pair-verify and shows no prompt.
+enum RemotePairing {
+    static let magic: [UInt8] = Array("RPPairing".utf8)
+    static let wireProtocolVersion = 19
+
+    static func handshakeFrame() -> Data {
+        let request: [String: Any] = [
+            "originatedBy": "host",
+            "sequenceNumber": 0,
+            "message": ["plain": ["_0": ["request": ["_0": ["handshake": ["_0": [
+                "wireProtocolVersion": wireProtocolVersion,
+                "hostOptions": ["attemptPairVerify": true],
+            ]]]]]]],
+        ]
+        let body = (try? JSONSerialization.data(withJSONObject: request)) ?? Data()
+        var frame = Data(magic)
+        var length = UInt16(body.count).bigEndian
+        withUnsafeBytes(of: &length) { frame.append(contentsOf: $0) }
+        frame.append(body)
+        return frame
+    }
+
+    /// Reads one frame over a blocking socket.
+    static func readFrame(_ fd: Int32, until deadline: Date) -> (body: Data?, note: String) {
+        let header = Sock.receive(fd, count: 11, until: deadline)
+        return frame(header: (header.data, header.end)) { count in
+            let piece = Sock.receive(fd, count: count, until: deadline)
+            return (piece.data, piece.end)
+        }
+    }
+
+    /// Parses a header already read, then pulls the body with `readBody`.
+    static func frame(header: (data: Data, end: String?), readBody: (Int) -> (Data, String?)) -> (body: Data?, note: String) {
+        let bytes = [UInt8](header.data)
+        guard bytes.count == 11 else {
+            let tail = header.end.map { ", \($0)" } ?? ""
+            return (nil, "no frame header: \(bytes.count) bytes \(Sock.hex(bytes))\(tail)")
+        }
+        let magicOk = Array(bytes.prefix(9)) == magic
+        let length = Int(bytes[9]) << 8 | Int(bytes[10])
+        let magicNote = magicOk ? "RPPairing" : "magic \(Sock.hex(bytes.prefix(9)))"
+        let body = readBody(length)
+        guard body.0.count == length else {
+            let tail = body.1.map { ", \($0)" } ?? ""
+            return (nil, "frame body cut at \(body.0.count)/\(length)\(tail)")
+        }
+        return (body.0, "frame \(magicNote) + \(length) bytes")
+    }
+
+    /// Every key and value of the reply JSON, one per line.
+    static func describe(label: String, body: Data) -> [String] {
+        guard let object = try? JSONSerialization.jsonObject(with: body) else {
+            let text = String(data: body, encoding: .utf8) ?? Sock.hex(body.prefix(64))
+            return ["\(label) reply is not JSON: \(text)"]
+        }
+        return flatten(object, prefix: "\(label) reply").sorted()
+    }
+
+    private static func flatten(_ value: Any, prefix: String) -> [String] {
+        if let dictionary = value as? [String: Any] {
+            if dictionary.isEmpty { return ["\(prefix) = {}"] }
+            return dictionary.keys.flatMap { flatten(dictionary[$0]!, prefix: "\(prefix).\($0)") }
+        }
+        if let array = value as? [Any] {
+            if array.isEmpty { return ["\(prefix) = []"] }
+            return array.enumerated().flatMap { flatten($1, prefix: "\(prefix)[\($0)]") }
+        }
+        return ["\(prefix) = \(value)"]
+    }
+}
+
+/// A Network.framework connection that sends and receives whole `RPPairing`
+/// frames, used for the Bonjour-resolved endpoints so iOS resolves whatever
+/// address and port the service advertises.
+final class FramedConnection: @unchecked Sendable {
+    private let connection: NWConnection
+    private let queue = DispatchQueue(label: "phoneuse.probe.remotepairing")
+    private var buffer = Data()
+
+    init(to endpoint: NWEndpoint, using parameters: NWParameters) {
+        connection = NWConnection(to: endpoint, using: parameters)
+    }
+
+    func cancel() { connection.cancel() }
+
+    var resolvedRemote: String { connection.currentPath?.remoteEndpoint.map { "\($0)" } ?? "?" }
+
+    var resolvedInterfaces: String {
+        connection.currentPath?.availableInterfaces.map(\.name).joined(separator: ",") ?? "?"
+    }
+
+    var resolvedPort: UInt16? {
+        if case .hostPort(_, let port)? = connection.currentPath?.remoteEndpoint { return port.rawValue }
+        return nil
+    }
+
+    /// Returns nil once the connection is ready, or the reason it is not.
+    func ready(timeout: TimeInterval) async -> String? {
+        let finished = Locked(false)
+        return await withCheckedContinuation { continuation in
+            let settle: @Sendable (String?) -> Void = { text in
+                guard finished.update({ done -> Bool in defer { done = true }; return !done }) else { return }
+                continuation.resume(returning: text)
+            }
+            connection.stateUpdateHandler = { state in
+                switch state {
+                case .ready: settle(nil)
+                case .failed(let error): settle(NetworkProbe.describe(error))
+                case .waiting(let error): settle("waiting, \(NetworkProbe.describe(error))")
+                default: break
+                }
+            }
+            connection.start(queue: queue)
+            queue.asyncAfter(deadline: .now() + timeout) { settle("timed out") }
+        }
+    }
+
+    func send(_ data: Data) async -> String? {
+        await withCheckedContinuation { continuation in
+            connection.send(content: data, completion: .contentProcessed { error in
+                continuation.resume(returning: error.map { NetworkProbe.describe($0) })
+            })
+        }
+    }
+
+    func readFrame(until deadline: Date) async -> (body: Data?, note: String) {
+        let header = await receive(11, until: deadline)
+        let body = await receive(Int.max, until: deadline, headerLength: header.0)
+        return RemotePairing.frame(header: (header.0, header.1)) { _ in body }
+    }
+
+    /// Pulls bytes until `count` have arrived, the peer closes, an error or the
+    /// deadline. When `headerLength` names a byte count parsed from a header
+    /// just read, it is used in place of `count`.
+    private func receive(_ count: Int, until deadline: Date, headerLength: Data? = nil) async -> (Data, String?) {
+        var wanted = count
+        if let headerLength, headerLength.count == 11 {
+            let bytes = [UInt8](headerLength)
+            wanted = Int(bytes[9]) << 8 | Int(bytes[10])
+        } else if headerLength != nil {
+            return (Data(), nil)
+        }
+        while buffer.count < wanted {
+            if deadline.timeIntervalSinceNow <= 0 { return (take(min(wanted, buffer.count)), "timed out") }
+            let chunk = await receiveChunk(until: deadline)
+            if let note = chunk.1 { return (take(min(wanted, buffer.count)), note) }
+            guard let data = chunk.0 else { return (take(min(wanted, buffer.count)), "closed by peer") }
+            buffer.append(data)
+        }
+        return (take(wanted), nil)
+    }
+
+    private func take(_ count: Int) -> Data {
+        let piece = buffer.prefix(count)
+        buffer.removeFirst(min(count, buffer.count))
+        return Data(piece)
+    }
+
+    private func receiveChunk(until deadline: Date) async -> (Data?, String?) {
+        let finished = Locked(false)
+        return await withCheckedContinuation { continuation in
+            let settle: @Sendable (Data?, String?) -> Void = { data, note in
+                guard finished.update({ done -> Bool in defer { done = true }; return !done }) else { return }
+                continuation.resume(returning: (data, note))
+            }
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 65535) { content, _, isComplete, error in
+                if let error { settle(nil, NetworkProbe.describe(error)); return }
+                if let content, !content.isEmpty { settle(content, nil); return }
+                if isComplete { settle(nil, "closed by peer"); return }
+                settle(Data(), nil)
+            }
+            let milliseconds = max(0, deadline.timeIntervalSinceNow) * 1000 + 1
+            queue.asyncAfter(deadline: .now() + .milliseconds(Int(milliseconds))) { settle(nil, "timed out") }
+        }
+    }
 }
 
 enum ConnectOutcome {
