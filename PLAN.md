@@ -78,13 +78,13 @@ Not yet answered:
 - The screen broadcast cannot be started by the switch. iOS starts one only from its own sheet.
 - A newly installed control took a few minutes to show up in the phone's control gallery.
 
-Not yet run on the phone: on and off from another app with the proxy calls.
+Confirmed on the phone: with another app in front and Claude Phone in the background, flipping the control on started the floating window in under a second, and flipping it off closed it. Two rounds, both through the proxy calls, and the app never came on screen.
 
 Next, in order:
 
-1. On the phone: flip the control from another app, on and off.
-2. Remove the dark backing so only the character shows.
-3. Hand the `under` picture to the model in step 5.
+1. Remove the dark backing so only the character shows.
+2. Hand the `under` picture to the model in step 5.
+3. Step 4, the hands.
 
 ## Layout
 
