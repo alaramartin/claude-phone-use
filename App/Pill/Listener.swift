@@ -100,7 +100,7 @@ final class Listener {
             }
         }
         limit = Timer.scheduledTimer(withTimeInterval: 15, repeats: false) { [weak self] _ in self?.stop(deliver: true) }
-        silence = Timer.scheduledTimer(withTimeInterval: 5, repeats: false) { [weak self] _ in self?.stop(deliver: true) }
+        silence = Timer.scheduledTimer(withTimeInterval: 8, repeats: false) { [weak self] _ in self?.stop(deliver: true) }
     }
 
     private func restartSilenceTimer() {

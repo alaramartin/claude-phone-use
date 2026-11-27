@@ -19,6 +19,8 @@ final class ScreenTracker: ObservableObject {
     private let plateRequest = ScreenLink.Sender(channel: ScreenLink.plateChannel)
     private var wasDimmed = false
     private var lastCenter: CGPoint?
+    private var bodyWidth: CGFloat = 60
+    private var held: (point: CGPoint, time: TimeInterval)?
     private var quietUntil: TimeInterval = 0
 
     /// Movement during the next seconds is the window changing shape, and is
@@ -103,6 +105,7 @@ final class ScreenTracker: ObservableObject {
             y: (CGFloat(sighting.y) + CGFloat(sighting.height) / 2) / pixelsPerPoint)
         center = point
         lastCenter = point
+        bodyWidth = CGFloat(sighting.width) / pixelsPerPoint
         if let previous = path.last {
             // The window can't move this fast under a finger. A jump means
             // the finder picked up something else, or the window reshaped.
@@ -135,9 +138,10 @@ final class ScreenTracker: ObservableObject {
     /// let go at the slowest moment just before it.
     private func cameToRest() {
         guard let rest = path.last else { return }
-        guard CACurrentMediaTime() > quietUntil else {
+        let now = CACurrentMediaTime()
+        guard now > quietUntil else {
             path.removeAll()
-            path.append((CACurrentMediaTime(), rest.center))
+            path.append((now, rest.center))
             return
         }
         defer {
@@ -147,6 +151,22 @@ final class ScreenTracker: ObservableObject {
         let travelled = path.map { hypot($0.center.x - rest.center.x, $0.center.y - rest.center.y) }.max() ?? 0
         guard travelled > 12 else { return }
 
+        // The system only ever parks the window against the left or right
+        // edge. Still anywhere else means a finger is holding it there.
+        guard isParked(rest.center) else {
+            held = (rest.center, now)
+            Lab.log(String(format: "HOLD (%.1f, %.1f)", Double(rest.center.x), Double(rest.center.y)))
+            return
+        }
+        if let held, now - held.time < 20, hypot(held.point.x - rest.center.x, held.point.y - rest.center.y) > 25 {
+            self.held = nil
+            dropped(at: held.point, landed: rest.center, how: "after a hold")
+            return
+        }
+        held = nil
+
+        // No pause: the finger let go at the slowest moment before the final
+        // spring to the edge.
         let speeds = path.indices.map { index -> CGFloat in
             var earlier = index
             while earlier > 0, path[index].time - path[earlier].time < 0.05 { earlier -= 1 }
@@ -154,13 +174,9 @@ final class ScreenTracker: ObservableObject {
             guard elapsed > 0 else { return 0 }
             return hypot(path[index].center.x - path[earlier].center.x, path[index].center.y - path[earlier].center.y) / CGFloat(elapsed)
         }
-
         var index = path.count - 1
         while index > 0, speeds[index] < 300 { index -= 1 }
-        guard index > 0 else {
-            Lab.log(String(format: "HOLD (%.1f, %.1f)", Double(rest.center.x), Double(rest.center.y)))
-            return
-        }
+        guard index > 0 else { return }
         var slowest = index
         var springPeak = speeds[index]
         while index > 0 {
@@ -171,20 +187,32 @@ final class ScreenTracker: ObservableObject {
         }
         let release = path[slowest].center
         let start = path[0].center
-        guard hypot(release.x - start.x, release.y - start.y) > 30 else {
-            Lab.log(String(format: "SETTLED (%.1f, %.1f)", Double(rest.center.x), Double(rest.center.y)))
+        let moved = hypot(release.x - start.x, release.y - start.y) > 30
+        let away = hypot(release.x - rest.center.x, release.y - rest.center.y) > 25
+        guard moved, away, speeds[slowest] < 600 else {
+            Lab.log(String(
+                format: "SETTLED (%.1f, %.1f), slowest %.0f pt/s at (%.1f, %.1f)", Double(rest.center.x),
+                Double(rest.center.y), Double(speeds[slowest]), Double(release.x), Double(release.y)))
             return
         }
-        let kind = speeds[slowest] > 250 ? "FLICK" : "DROP"
-        drop = kind == "DROP" ? release : nil
-        if kind == "DROP" {
-            requestPlate()
-            Task { @MainActor in WindowPill.shared.open(at: release, reason: "drop") }
-        }
+        dropped(at: release, landed: rest.center, how: String(format: "at %.0f pt/s", Double(speeds[slowest])))
+    }
+
+    private func dropped(at point: CGPoint, landed: CGPoint, how: String) {
+        drop = point
         Lab.log(String(
-            format: "%@ (%.1f, %.1f) at %.0f pt/s, landed (%.1f, %.1f), %d samples", kind,
-            Double(release.x), Double(release.y), Double(speeds[slowest]),
-            Double(rest.center.x), Double(rest.center.y), path.count))
+            format: "DROP (%.1f, %.1f) %@, landed (%.1f, %.1f)", Double(point.x), Double(point.y), how,
+            Double(landed.x), Double(landed.y)))
+        requestPlate()
+        Task { @MainActor in WindowPill.shared.open(at: point, reason: "drop") }
+    }
+
+    /// Whether the window, centred on the character at this point, sits
+    /// against the left or right edge of the display.
+    private func isParked(_ center: CGPoint) -> Bool {
+        let side = bodyWidth / ScreenLink.characterFraction
+        let width = UIScreen.main.bounds.width
+        return center.x - side / 2 < 48 || center.x + side / 2 > width - 48
     }
 }
 

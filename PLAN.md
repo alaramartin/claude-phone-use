@@ -105,17 +105,21 @@ Built and watched in the iPad simulator, with the simulator's screen fed in from
 - **The pill.** A tap or a drop widens the window to 3:1 with the character at the right (`WindowPill`, `FloatingContentView`). It shows LISTENING and the words as they are spoken (`Listener`: the microphone and on-device speech recognition), then the scripted reply for nine seconds, then folds back. A tap while it is open closes it.
 - Jumps of the tracked character faster than a finger can move, and movement in the second and a half after the window changes shape, are not drops.
 
-Not yet run on the phone:
+Run on the phone, 2026-11-26:
 
-- The microphone starting while another app is in front.
-- How large the floating window is with all of the system's buttons enabled. On the phone it measured 288 and 189 points with that setting earlier, against 124 with none.
-- Tap detection at the phone's frame rate and colours.
+- **The microphone works with another app in front.** A tap opened the pill over another app and "Explain this please" was heard and answered.
+- **Tap detection through the system's buttons is rejected.** With all buttons enabled the window was 189 points against 124, and the system's video buttons showed on every tap, sometimes for a long time. Switching the buttons off and on brought them back on the phone, which the simulator did not show, and that second dimming was read as a second tap and closed the pill a second and a half after it opened. The window's controls are back to none: smallest window, no system buttons, and a tap brings the app on screen.
+- **Drops needed several tries.** Pausing with the finger down came to rest away from an edge, was logged as a hold, and the release that followed was thrown out because it began where the path began. The system only parks the window against the left or right edge, so a rest anywhere else is a finger holding it, and the next rest at an edge is a drop at the held point. Checked in the simulator.
+- The listener waits eight seconds for the first word.
+
+Not yet run on the phone: the drop fix.
 
 Open, in Alara's order of priority:
 
-1. Typing in the pill. The floating window receives no touches, so nothing typed can reach it; the two routes tried for touches failed.
-2. A character with no visible background, and a window no larger than the character needs.
-3. Knowing what is under the character without screen sharing (the phone's accessibility tree, through the automation layer of step 4).
+1. Opening the pill with one tap without leaving the app underneath, at the window's smallest size. With no system buttons a tap brings the app on screen; with them the window grows and the buttons show.
+2. Typing in the pill. The floating window receives no touches, so nothing typed can reach it; the two routes tried for touches failed.
+3. A character with no visible background, and a window no larger than the character needs.
+4. Knowing what is under the character without screen sharing (the phone's accessibility tree, through the automation layer of step 4).
 
 Before a build goes to the phone, run it in the simulator with the screen fed in from the Mac, and look at it.
 

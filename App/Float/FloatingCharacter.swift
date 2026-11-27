@@ -11,11 +11,11 @@ final class FloatingCharacter: NSObject, ObservableObject {
     @Published private(set) var isFloating = false
     @Published private(set) var isPossible = false
     /// 0 gives the floating window all of the system's buttons, 1 only close
-    /// and return, 2 none. With 0, a tap dims the window for a few seconds
-    /// and stays in the app underneath, and the buttons stay hidden when this
-    /// is set. With 1, they show whenever it is set and stay until the next
-    /// tap. With 2, a tap brings this app on screen.
-    @Published var controlsStyle = 0 {
+    /// and return, 2 none. With 2 the window is at its smallest (124 points
+    /// on the phone against 189) and never shows the system's buttons, and a
+    /// tap on it brings this app on screen. With 0 or 1 a tap dims the window
+    /// and shows the buttons instead.
+    @Published var controlsStyle = 2 {
         didSet { applyControlsStyle() }
     }
 
