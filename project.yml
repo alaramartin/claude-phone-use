@@ -17,62 +17,20 @@ targets:
     sources:
       - App
       - Shared
-      - Controls/Assets.xcassets
     dependencies:
-      - target: PhoneUseBroadcast
-      - target: PhoneUseControls
       - target: PhoneUseChat
     info:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Claude Phone
-        NSMicrophoneUsageDescription: Claude listens for your question after you tap or drop the character.
-        NSSpeechRecognitionUsageDescription: Claude turns your spoken question into text.
-        UIBackgroundModes:
-          - audio
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse
-        SWIFT_OBJC_BRIDGING_HEADER: App/Support/PhoneUse-Bridging-Header.h
         ASSETCATALOG_COMPILER_APPICON_NAME: ""
         TARGETED_DEVICE_FAMILY: "1,2"
-        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
-  PhoneUseBroadcast:
-    type: app-extension
-    platform: iOS
-    sources:
-      - Broadcast
-      - Shared
-    info:
-      path: Broadcast/Info.plist
-      properties:
-        CFBundleDisplayName: Claude Phone
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.broadcast-services-upload
-          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).SampleHandler
-          RPBroadcastProcessMode: RPBroadcastProcessModeSampleBuffer
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse.broadcast
-        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
-  PhoneUseControls:
-    type: app-extension
-    platform: iOS
-    sources:
-      - Controls
-      - Shared
-    info:
-      path: Controls/Info.plist
-      properties:
-        CFBundleDisplayName: Claude Phone
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse.controls
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
   PhoneUseChat:
     type: app-extension
@@ -80,8 +38,7 @@ targets:
     sources:
       - Chat
       - Shared
-      - App/Float/Mascot.swift
-      - App/Float/CharacterView.swift
+      - App/Character
     dependencies:
       - sdk: UserNotifications.framework
       - sdk: UserNotificationsUI.framework

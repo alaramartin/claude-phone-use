@@ -1,6 +1,5 @@
 import Foundation
 import FoundationModels
-import Vision
 
 /// Answers questions about one screenshot. It reads the text on the screen
 /// once, then answers each question with Apple's on-device model, keeping one
@@ -11,14 +10,13 @@ final class Brain: @unchecked Sendable {
         is given in the first message. Answer in at most three short sentences, plainly. If the screen \
         text does not contain the answer, say so.
         """
-    /// How much of the screen text goes to the model. The on-device model's
-    /// context is about 4,000 tokens, shared by the screen text and the
-    /// conversation.
-    static let screenBudget = 6000
 
-    /// What the text recognition found, or why it found nothing.
+    /// Where the screen text came from, or why there is none.
     enum Screen {
-        case text([String], seconds: Double)
+        /// Read before the card opened and handed over with the notification.
+        case given(String)
+        /// Read here from the picture, taking `seconds`.
+        case recognized(String, seconds: Double)
         case noPicture
         case failed(String)
     }
@@ -28,14 +26,32 @@ final class Brain: @unchecked Sendable {
     private var sentScreen = false
     private let log: (String) -> Void
 
-    /// Starts reading the text in the picture at `imageURL` straight away, off
-    /// the main thread.
-    init(imageURL: URL?, log: @escaping (String) -> Void = { _ in }) {
+    /// Uses `screenText` when it is given. Otherwise starts reading the text
+    /// in the picture at `imageURL` straight away, off the main thread.
+    init(screenText: String?, imageURL: URL?, log: @escaping (String) -> Void = { _ in }) {
         self.log = log
+        if let screenText {
+            screen = Task { .given(screenText) }
+            return
+        }
         let data = imageURL.flatMap(Self.read)
         screen = Task.detached(priority: .userInitiated) {
             guard let data else { return .noPicture }
-            return Self.recognize(data)
+            switch ScreenReader.read(data) {
+            case .text(let text, let seconds): return .recognized(text, seconds: seconds)
+            case .failed(let reason): return .failed(reason)
+            }
+        }
+    }
+
+    /// Whether Apple's on-device model can answer, in plain words.
+    static var modelStatus: String {
+        switch SystemLanguageModel.default.availability {
+        case .available: return "Apple's on-device model is ready"
+        case .unavailable(.deviceNotEligible): return "this device can't run Apple's model"
+        case .unavailable(.appleIntelligenceNotEnabled): return "Apple Intelligence is turned off"
+        case .unavailable(.modelNotReady): return "Apple's model is still downloading"
+        default: return "Apple's model isn't available"
         }
     }
 
@@ -56,18 +72,16 @@ final class Brain: @unchecked Sendable {
     /// Answers `question`. `partial` gets the reply so far while it is being
     /// written, on the main thread. The returned string is the whole reply.
     func ask(_ question: String, partial: @escaping @MainActor (String) -> Void) async -> String {
-        let screen = await screen.value
-        let lines: [String]
-        switch screen {
-        case .text(let found, _): lines = found
-        case .noPicture: lines = []
+        let screenText: String
+        switch await screen.value {
+        case .given(let text), .recognized(let text, _): screenText = text
+        case .noPicture: screenText = ""
         case .failed(let reason): return "I couldn't read the screen: \(reason)"
         }
-        let screenText = Self.trimmed(lines)
 
         let model = SystemLanguageModel.default
         guard case .available = model.availability else {
-            return Self.withoutModel(screenText, reason: model.availability)
+            return Self.withoutModel(screenText)
         }
         do {
             return try await answer(question, screenText: screenText, partial: partial)
@@ -107,66 +121,14 @@ final class Brain: @unchecked Sendable {
         return reply
     }
 
-    // MARK: Text recognition
-
     private static func read(_ url: URL) -> Data? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         return try? Data(contentsOf: url)
     }
 
-    private static func recognize(_ data: Data) -> Screen {
-        let start = Date()
-        let request = VNRecognizeTextRequest()
-        request.recognitionLevel = .accurate
-        request.usesLanguageCorrection = true
-        let handler = VNImageRequestHandler(data: data, options: [:])
-        do {
-            try handler.perform([request])
-        } catch {
-            return .failed(error.localizedDescription)
-        }
-        let observations = request.results ?? []
-        let lines = inReadingOrder(observations).compactMap { $0.topCandidates(1).first?.string }
-        return .text(lines, seconds: Date().timeIntervalSince(start))
-    }
-
-    /// Sorts text boxes top to bottom, and left to right within a row. Boxes
-    /// whose vertical centres are close count as one row.
-    private static func inReadingOrder(_ boxes: [VNRecognizedTextObservation]) -> [VNRecognizedTextObservation] {
-        let sorted = boxes.sorted { $0.boundingBox.midY > $1.boundingBox.midY }
-        var rows: [[VNRecognizedTextObservation]] = []
-        for box in sorted {
-            if let last = rows.last?.last,
-                abs(last.boundingBox.midY - box.boundingBox.midY) < min(last.boundingBox.height, box.boundingBox.height) / 2
-            {
-                rows[rows.count - 1].append(box)
-            } else {
-                rows.append([box])
-            }
-        }
-        return rows.flatMap { $0.sorted { $0.boundingBox.minX < $1.boundingBox.minX } }
-    }
-
-    // MARK: Words
-
-    private static func trimmed(_ lines: [String]) -> String {
-        var text = ""
-        for line in lines {
-            if text.count + line.count + 1 > screenBudget { break }
-            text += line + "\n"
-        }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func withoutModel(_ screenText: String, reason: SystemLanguageModel.Availability) -> String {
-        let why: String
-        switch reason {
-        case .unavailable(.deviceNotEligible): why = "this device can't run Apple's model"
-        case .unavailable(.appleIntelligenceNotEnabled): why = "Apple Intelligence is turned off"
-        case .unavailable(.modelNotReady): why = "Apple's model is still downloading"
-        default: why = "Apple's model isn't available"
-        }
+    private static func withoutModel(_ screenText: String) -> String {
+        let why = modelStatus
         guard !screenText.isEmpty else {
             return "I can't answer yet: \(why), and I found no text on the screen."
         }

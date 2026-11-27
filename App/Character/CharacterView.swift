@@ -1,7 +1,6 @@
 import UIKit
 
-/// Draws the animated character with Core Animation, for use inside any
-/// window the app owns, including the floating window.
+/// Draws the animated character with Core Animation.
 final class CharacterView: UIView {
     private let side = 240
     private var timer: Timer?

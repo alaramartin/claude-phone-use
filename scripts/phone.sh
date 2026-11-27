@@ -28,9 +28,6 @@ log() {
   xcrun devicectl device copy from --device "$DEVICE" \
     --domain-type appDataContainer --domain-identifier "$BUNDLE" \
     --source Documents/lab.log --destination build/phone/lab.log >/dev/null
-  xcrun devicectl device copy from --device "$DEVICE" \
-    --domain-type appDataContainer --domain-identifier "$BUNDLE" \
-    --source Documents/drops --destination build/phone/drops >/dev/null 2>&1 || true
   echo "build/phone/lab.log ($(wc -l < build/phone/lab.log | tr -d ' ') lines)"
 }
 

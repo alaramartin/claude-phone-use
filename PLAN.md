@@ -243,14 +243,9 @@ Open:
 
 ## Layout
 
-- `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`.
-- `App/Float` draws the character and runs the floating window.
-- `App/Pill` has the pill, the listener and what the app draws inside the floating window.
-- `App/Lab` records what the phone exposes about the floating window and writes it to `Documents/lab.log` in the app's container. It also follows the character's position from the screen broadcast.
-- `Broadcast` is the screen broadcast extension. `ScreenFeed` finds the character in each frame of the display, notices the system dimming it, and keeps the picture of what is under the floating window.
-- `Chat` is the chat overlay shown inside an expanded notification.
-- `Controls` is the Control Center toggle.
-- `Shared` is what the app and its extensions have in common: the channels they talk over and the toggle's action.
+- `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`. It has two targets: the app and the Chat extension.
+- `App` is the app: the home screen, the Shortcuts action `AskAboutScreenIntent` (with `Ask`, which saves the screenshot, reads its text and raises the banner), `ChatNotice` for the chat banner, `Lab` for `Documents/lab.log`, and the "character" symbol in `Assets.xcassets`.
+- `App/Character` draws the character. The Chat extension uses it too.
+- `Chat` is the chat card shown inside the expanded notification. It answers the questions.
+- `Shared` is code the app and the Chat extension both compile: `ScreenReader` reads the text in a screenshot with Vision, and `Brain` answers with Apple's on-device model.
 - `scripts/phone.sh` builds, installs and launches on the iPhone and copies the lab log back.
-- `scripts/tether.sh` and `tools/phone` open the chat banner from the Mac; `tools/phone/ph.sh` sends single touches and takes screenshots.
-- `scripts/simfeed.sh` and `tools/simfeed` feed the simulator's own screen to the app, in place of the screen broadcast.

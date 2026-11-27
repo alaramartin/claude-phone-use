@@ -52,16 +52,21 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         preferredContentSize = CGSize(width: view.bounds.width, height: 64)
     }
 
-    private let state = ScreenLink.Sender(channel: ChatLink.stateChannel)
-
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        state.send(1)
+        focusField()
     }
 
-    override func viewDidDisappear(_ animated: Bool) {
-        super.viewDidDisappear(animated)
-        state.send(0)
+    /// Puts the cursor in the field, trying again for a moment while the card
+    /// is still settling on screen.
+    private func focusField(tries: Int = 12) {
+        guard !field.isFirstResponder else { return }
+        if view.window != nil, field.becomeFirstResponder() { return }
+        guard tries > 1 else {
+            NSLog("PhoneUseChat field did not take focus")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.focusField(tries: tries - 1) }
     }
 
     private var brain: Brain?
@@ -69,22 +74,23 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
 
     func didReceive(_ notification: UNNotification) {
         let screenshot = notification.request.content.attachments.first { $0.identifier == "screen" }?.url
-        let brain = Brain(imageURL: screenshot, log: { NSLog("PhoneUseChat %@", $0) })
+        let screenText = notification.request.content.userInfo[ScreenReader.userInfoKey] as? String
+        let brain = Brain(screenText: screenText, imageURL: screenshot, log: { NSLog("PhoneUseChat %@", $0) })
         self.brain = brain
         NSLog("PhoneUseChat model %@", Brain.modelState)
         Task {
             switch await brain.readScreen() {
-            case .text(let lines, let seconds):
-                NSLog("PhoneUseChat read %d lines in %.2f s", lines.count, seconds)
+            case .given(let text):
+                NSLog("PhoneUseChat screen text came with the notification, %d characters", text.count)
+            case .recognized(let text, let seconds):
+                NSLog("PhoneUseChat read %d characters in %.2f s", text.count, seconds)
             case .noPicture:
                 NSLog("PhoneUseChat no screenshot came with the notification")
             case .failed(let reason):
                 NSLog("PhoneUseChat reading failed: %@", reason)
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            self.field.becomeFirstResponder()
-        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.focusField() }
     }
 
     override func viewDidLayoutSubviews() {
@@ -118,7 +124,6 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             self.answering = false
             self.show(answer)
             NSLog("PhoneUseChat answered in %.2f s", Date().timeIntervalSince(started))
-            ChatLink.tell(question: question, answer: answer)
         }
         return false
     }
