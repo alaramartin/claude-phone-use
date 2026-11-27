@@ -161,13 +161,17 @@ Watched in the simulator: the banner, pulled down, becomes a pill with the chara
 
 Not yet seen on the phone: the chat view there. On the phone it crashed on first load until the extension linked `UserNotificationsUI` explicitly, and has not been opened since.
 
-What it still needs from the user is the pull or hold on the banner. The phone can make that gesture itself once touch input runs from the phone and not the Mac.
+Seen on the phone by Alara: the chat view opens from the banner and looks right. Her question got "I couldn't reach Claude Phone". Likely cause, not confirmed: the connection to the app reports a waiting state for a moment on the phone and that was treated as failure. `ChatLink.ask` now retries for eight seconds.
+
+Alara's requirement, restated: the chat must not be something she pulls down from a notification. It has to open by itself, at once, as part of the character's overlay. She likes the chat view itself.
+
+Built, not yet run: `scripts/tether.sh`. The app posts `dev.alara.phoneuse.chat.shown` when its banner is up; the script on the Mac sees it and holds the banner open through one long-lived touch session (`build/tools/tether.py`). It holds at a fixed point without looking. On the first try an incoming message's banner was at that point, so the script was stopped before it fired. It needs to confirm the banner is ours before holding (the accessibility tree gives the banner's label), or to run while a Focus lets only this app's banners through.
 
 Next, in order:
 
-1. The chat view on the phone, opened by hand.
-2. Touch input from the phone itself: the same services the Mac reaches over the cable, reached by the app through a loopback VPN and a pairing record.
-3. With that: open the chat on a drop without the pull, pinch the window to its smallest at start, and read the accessibility tree for what is under the character.
+1. Auto-open with a check that the banner is ours, on the phone.
+2. While the chat is open, hide the character in the floating window so the two read as one thing.
+3. Touch input from the phone itself (loopback VPN and a pairing record), so none of this needs the Mac.
 4. A tap on the character that stays in place.
 
 ## Layout

@@ -6,8 +6,16 @@ import Network
 enum ChatLink {
     static let port: UInt16 = 47612
 
-    /// The overlay's side: sends a question and waits for the reply.
+    /// The overlay's side: sends a question and waits for the reply. Tries
+    /// again for a few seconds if the app can't be reached at once.
     static func ask(_ question: String, completion: @escaping (String?) -> Void) {
+        let deadline = Date().addingTimeInterval(8)
+        attempt(question, deadline: deadline) { reply in
+            DispatchQueue.main.async { completion(reply) }
+        }
+    }
+
+    private static func attempt(_ question: String, deadline: Date, completion: @escaping (String?) -> Void) {
         let connection = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
         let queue = DispatchQueue(label: "phoneuse.chat.ask")
         var finished = false
@@ -15,11 +23,14 @@ enum ChatLink {
             guard !finished else { return }
             finished = true
             connection.cancel()
-            DispatchQueue.main.async { completion(reply) }
+            if reply == nil, Date() < deadline {
+                queue.asyncAfter(deadline: .now() + 0.4) { attempt(question, deadline: deadline, completion: completion) }
+            } else {
+                completion(reply)
+            }
         }
         connection.stateUpdateHandler = { state in
             if case .failed = state { finish(nil) }
-            if case .waiting = state { finish(nil) }
         }
         connection.start(queue: queue)
         connection.send(content: Data(question.utf8), contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { error in
@@ -37,7 +48,7 @@ enum ChatLink {
             }
         }
         read()
-        queue.asyncAfter(deadline: .now() + 8) { finish(nil) }
+        queue.asyncAfter(deadline: .now() + 3) { finish(nil) }
     }
 
     /// The app's side: answers each question with the handler's reply.

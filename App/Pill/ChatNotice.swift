@@ -8,6 +8,7 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
 
     static let category = "phoneuse.chat"
     private var server: ChatLink.Server?
+    private let shown = ScreenLink.Sender(channel: "dev.alara.phoneuse.chat.shown")
 
     func start() {
         let center = UNUserNotificationCenter.current()
@@ -48,6 +49,10 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
         let request = UNNotificationRequest(identifier: "phoneuse.chat.current", content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { error in
             Lab.log("chat: banner shown, error=\(error.map { "\($0)" } ?? "none")")
+            // Whatever opens the banner for the user listens for this.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) {
+                self.shown.send(UInt64(Date().timeIntervalSince1970))
+            }
         }
     }
 
