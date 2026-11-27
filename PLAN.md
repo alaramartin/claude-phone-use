@@ -234,8 +234,16 @@ Tried and ruled out for the input:
 - The system's own prompt for the question (a shortcut asking for the parameter): works and opens by itself, but it is the system's grey card and Alara wants the app's own card.
 - The app's own card as an App Intents snippet, with or without a text field: renders empty in the simulator (the snippet system protocol is unknown to the shortcut runner there). Untested on a device.
 
+On the phone (iPhone 16 Pro, iOS 27.2.1), 2026-11-26 and 27:
+
+- The flow works: Control Center, capture, banner, card, typed questions, answers from the screen by Apple's on-device model, follow-ups in a thread.
+- The capture step flashes the screen. It is the system's screenshot flash from the shortcut's Take Screenshot action, and stock iOS has no setting that turns it off.
+- "Get What's On Screen" with Text returned nothing over Safari and over X when run from Control Center, so it is no substitute for the screenshot.
+- The model follows short instructions best. Longer instructions that sorted messages into kinds made it add notes about its sources and then echo the question, so the instructions are the short version.
+
 Open:
 
+- The flash. The ways to capture without it: from inside the app through the phone's developer services (needs a loopback VPN app and a pairing record; also the base for step 4), or a screen broadcast left running.
 - The banner has to be pulled down to open the card.
 - The reply does not use the screenshot yet; replies are scripted (step 5).
 - The shortcut has to be built by hand on the phone, or exported from Shortcuts as a signed file.
