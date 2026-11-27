@@ -16,35 +16,57 @@ def near(pixel, colour, tolerance):
 
 def find_character(image, box, width_range):
     """Bounding box of the character inside `box`, or None. `width_range` is
-    how wide, in pixels, the character's body with its arms may be."""
+    how wide, in pixels, the character's body with its arms may be. Each
+    separate patch of orange is judged on its own, so the floating character
+    showing below the banner does not hide the one in the banner."""
     left, top, right, bottom = box
     pixels = image.load()
-    xs, ys = [], []
+    orange = set()
     for y in range(top, min(bottom, image.height), 2):
         for x in range(left, min(right, image.width), 2):
             if near(pixels[x, y], ORANGE, 20):
-                xs.append(x)
-                ys.append(y)
-    if len(xs) < 40:
+                orange.add((x, y))
+    if len(orange) < 40:
         return None, "no orange"
-    x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
-    width, height = x1 - x0 + 2, y1 - y0 + 2
-    if not (width_range[0] <= width <= width_range[1]):
-        return None, f"orange is {width}px wide"
-    if not (1.25 <= width / height <= 1.95):
-        return None, f"orange is {width}x{height}"
-    filled = len(xs) * 4 / (width * height)
-    if filled < 0.5:
-        return None, f"orange fills {filled:.2f}"
-    ring, cream = 0, 0
-    for x in range(x0 - 8, x1 + 10, 4):
-        for y in (y0 - 8, y1 + 10):
-            if 0 <= x < image.width and 0 <= y < image.height:
-                ring += 1
-                cream += near(pixels[x, y], CREAM, 14)
-    if ring == 0 or cream / ring < 0.8:
-        return None, f"cream around it {cream}/{ring}"
-    return (x0, y0, x1, y1), "found"
+    reasons = []
+    while orange:
+        start = orange.pop()
+        patch, stack = [start], [start]
+        while stack:
+            x, y = stack.pop()
+            for dx in (-2, 0, 2):
+                for dy in (-2, 0, 2):
+                    neighbour = (x + dx, y + dy)
+                    if neighbour in orange:
+                        orange.remove(neighbour)
+                        patch.append(neighbour)
+                        stack.append(neighbour)
+        if len(patch) < 40:
+            continue
+        xs, ys = [p[0] for p in patch], [p[1] for p in patch]
+        x0, x1, y0, y1 = min(xs), max(xs), min(ys), max(ys)
+        width, height = x1 - x0 + 2, y1 - y0 + 2
+        if not (width_range[0] <= width <= width_range[1]):
+            reasons.append(f"orange is {width}px wide")
+            continue
+        if not (1.25 <= width / height <= 1.95):
+            reasons.append(f"orange is {width}x{height}")
+            continue
+        filled = len(patch) * 4 / (width * height)
+        if filled < 0.5:
+            reasons.append(f"orange fills {filled:.2f}")
+            continue
+        ring, cream = 0, 0
+        for x in range(x0 - 8, x1 + 10, 4):
+            for y in (y0 - 8, y1 + 10):
+                if 0 <= x < image.width and 0 <= y < image.height:
+                    ring += 1
+                    cream += near(pixels[x, y], CREAM, 14)
+        if ring == 0 or cream / ring < 0.8:
+            reasons.append(f"cream around it {cream}/{ring}")
+            continue
+        return (x0, y0, x1, y1), "found"
+    return None, "; ".join(reasons) or "no orange"
 
 
 def is_our_banner(png_bytes):
