@@ -77,6 +77,20 @@ def is_our_banner(png_bytes):
     return find_character(image, box, (13 * scale, 30 * scale))
 
 
+def find_floating_window(png_bytes):
+    """Centre and side of the floating window, in phone points, when it is
+    larger than its smallest size. The character in it is then more than 80
+    points wide."""
+    image = Image.open(io.BytesIO(png_bytes)).convert("RGB")
+    scale = image.width / 402
+    found, why = find_character(image, (0, 0, image.width, image.height), (80 * scale, 240 * scale))
+    if not found:
+        return None, why
+    x0, y0, x1, y1 = found
+    side = (x1 - x0) / scale / 0.56
+    return ((x0 + x1) / 2 / scale, (y0 + y1) / 2 / scale, side), "found"
+
+
 def is_our_chat(png_bytes):
     """The chat is a cream panel nearly as wide as the display. The floating
     character's own tile is the same cream but a third as wide, and other

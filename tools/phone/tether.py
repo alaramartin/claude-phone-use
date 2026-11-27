@@ -8,8 +8,12 @@
 # pull carries on and the chat opens. If it is not, the finger lifts where it
 # is and the banner springs back unopened.
 #
-# It looks once more afterwards: if what opened is not this app's chat, it
-# presses the home button, which closes it, and touches nothing else.
+# It touches the phone only once a screenshot shows this app's banner on
+# screen, so the finger never comes down on an app with no banner over it.
+#
+# It also pinches the floating window down to its smallest size when the app
+# says the window started out large ("trigger" then holds the word shrink).
+# It finds the window in a screenshot first and pinches inside it.
 #
 # Run with --dry to look and report without ever touching the phone.
 import asyncio, io, os, sys, time
@@ -70,6 +74,31 @@ async def keep_down(service, tsid, x, y):
         await real_sleep(0.03)
 
 
+async def shrink_window(service, tsid):
+    """Pinch the floating window, found in a screenshot, to its smallest."""
+    found, why = check.find_floating_window(await screenshot())
+    if not found:
+        print(f"no large floating window to pinch ({why})", flush=True)
+        return
+    x, y, side = found
+    if DRY:
+        print(f"dry run: floating window is {side:.0f} points at ({x:.0f}, {y:.0f}); touching nothing", flush=True)
+        return
+    print(f"floating window is {side:.0f} points at ({x:.0f}, {y:.0f}); pinching it smaller", flush=True)
+    left, right = point(x - side * 0.24, y), point(x + side * 0.24, y)
+    left_end, right_end = point(x - side * 0.03, y), point(x + side * 0.03, y)
+    await service.multi_drag(
+        [(left[0], left[1], left_end[0], left_end[1]), (right[0], right[1], right_end[0], right_end[1])],
+        steps=30, duration=0.6, service_id=tsid)
+
+
+async def act(service, *args, tsid, **kwargs):
+    if state.pop("action", "open") == "shrink":
+        await shrink_window(service, tsid)
+    else:
+        await open_banner(service, tsid=tsid)
+
+
 async def open_banner(service, *args, tsid, **kwargs):
     """Grab the banner, look at it, then open it or let it go."""
     x, top, held, bottom = 200, 92, 114, 270
@@ -95,25 +124,35 @@ async def sleep(seconds, *args, **kwargs):
     if seconds != 999:
         return await real_sleep(seconds, *args, **kwargs)
     if state.pop("opened", False):
-        await real_sleep(1.0)
-        found, why = check.is_our_chat(await screenshot())
-        if found:
-            print("the chat is open", flush=True)
-        else:
-            print(f"what opened is not the chat ({why}); pressing home", flush=True)
-            await press_home()
+        for _ in range(6):
+            await real_sleep(0.4)
+            found, why = check.is_our_chat(await screenshot())
+            if found:
+                break
+        print("the chat is open" if found else f"couldn't see the chat after opening the banner ({why})", flush=True)
     while True:
         while not os.path.exists(TRIGGER):
             await real_sleep(0.02)
+        await real_sleep(0.02)
+        wanted = open(TRIGGER).read().strip()
         os.remove(TRIGGER)
-        if DRY:
+        if wanted == "shrink":
+            state["action"] = "shrink"
+            return
+        started = time.time()
+        found, why = None, ""
+        while not found and time.time() - started < 3:
             found, why = check.is_our_banner(await screenshot())
-            print(f"dry run: banner is {'ours' if found else 'not ours (' + why + ')'}; touching nothing", flush=True)
+        if not found:
+            print(f"our banner never showed ({why}); touching nothing", flush=True)
+            continue
+        if DRY:
+            print(f"dry run: our banner showed after {time.time() - started:.2f}s; touching nothing", flush=True)
             continue
         return
 
 
-core_device._do_drag = open_banner
+core_device._do_drag = act
 core_device.touch_session = session
 asyncio.sleep = sleep
 sys.stdin = io.StringIO("sleep 999\ndrag 0 0 0 0\n" * 400)

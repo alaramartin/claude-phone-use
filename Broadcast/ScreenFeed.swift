@@ -79,7 +79,14 @@ final class ScreenFeed {
         let now = CACurrentMediaTime()
         var sighting = ScreenLink.Sighting(x: 0, y: 0, width: 0, height: 0)
         var window: CGRect?
-        if let coarse = finder.find(in: buffer), let edges = finder.edges(of: coarse, in: buffer) {
+        var seen: (left: Int, right: Int, top: Int)?
+        for candidate in finder.findAll(in: buffer) {
+            if let edges = finder.edges(of: candidate, in: buffer), finder.isOnTile(edges, in: buffer) {
+                seen = edges
+                break
+            }
+        }
+        if let edges = seen {
             let bodyWidth = edges.right - edges.left
             sighting = ScreenLink.Sighting(x: edges.left, y: edges.top, width: bodyWidth, height: bodyWidth * 9 / 14)
             window = windowArea(left: edges.left, right: edges.right, top: edges.top, shape: shape)

@@ -174,9 +174,17 @@ Alara's requirement, restated: the chat must not be something she pulls down fro
 - The app announces its banner only when iOS will show one (notifications allowed, banners on), so the finger does not come down on an app with no banner over it.
 - A screenshot takes 1.3 to 1.8 seconds, so the chat opens about two seconds after the drop.
 
-Not yet run on the phone: the grab-then-look gesture. An earlier version that looked and then held did see and hold this app's banner there.
+First run on the phone with Alara dropping the character in another app (2026-11-26, 20:09):
 
-The phone was in use during that earlier run. Touches and button presses are not sent to the phone while Alara is using it.
+- Second drop: the banner was grabbed, seen to be this app's after 0.45 seconds, and opened; the chat came up and answered a typed question. The chat opened by itself.
+- First drop: the finger came down before the banner was on screen, so nothing with the mark was under it and it let go. The helper now waits until a screenshot shows the banner before touching.
+- A third banner was posted with nobody touching the phone. The tracker reported a drop at nearly the same point as the real one. Something made the tracked position go there and back: the finder taking another orange thing on the screen for the character, or the system moving the window. Changes: the finder accepts a candidate only if it sits on the cream tile (`CharacterFinder.isOnTile`); a hold or drop counts only if the path to it has at least six steps of under 70 points over 0.2 seconds (`ScreenTracker.wasDragged`); movement is ignored for 6 seconds after a banner is posted, while the chat is open (the chat reports opening and closing on `dev.alara.phoneuse.chat.state`) and for 1.5 seconds after the window changes size.
+- When the chat opened the screen dimmed, the dimming was read as a tap, and the voice pill opened and listened for four seconds. Dimming counts as a tap only when the system's buttons are enabled on the window, which they are not.
+- After the third banner the helper could not see the chat and pressed the home button. It no longer presses home on not seeing the chat; it reports it.
+
+**Smallest window by default.** The system starts the window at the size it was last left at, up to 279 points on the phone, and the app has no call that sets it. When the window is larger than 124 points 1.5 seconds after starting, the app posts `dev.alara.phoneuse.window.big`; the helper finds the window in a screenshot and pinches it with two fingers. A pinch from the Mac took it from 279 to 124 earlier. The automatic version has not run on the phone.
+
+Checked in the simulator after these changes: a real drag still gives a hold, a drop on release and the banner.
 
 Also checked: the phone's accessibility service can press an element by identity (`deviceElement:performAction:withValue:`), but only in apps that can be debugged, which leaves out the system's banners.
 

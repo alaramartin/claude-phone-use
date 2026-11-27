@@ -27,13 +27,19 @@ struct CharacterFinder {
     /// Bounding box in display pixels of the largest character-shaped orange
     /// region, or nil when there is none.
     mutating func find(in buffer: CVPixelBuffer) -> (x: Int, y: Int, width: Int, height: Int)? {
-        guard CVPixelBufferGetPlaneCount(buffer) == 2 else { return nil }
+        findAll(in: buffer).first
+    }
+
+    /// Bounding boxes in display pixels of every character-shaped orange
+    /// region, largest first.
+    mutating func findAll(in buffer: CVPixelBuffer) -> [(x: Int, y: Int, width: Int, height: Int)] {
+        guard CVPixelBufferGetPlaneCount(buffer) == 2 else { return [] }
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
         guard
             let lumaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
             let chromaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1)
-        else { return nil }
+        else { return [] }
 
         let lumaRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
         let chromaRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
@@ -41,7 +47,7 @@ struct CharacterFinder {
         let chromaHeight = CVPixelBufferGetHeightOfPlane(buffer, 1)
         let columns = chromaWidth / step
         let rows = chromaHeight / step
-        guard columns > 0, rows > 0 else { return nil }
+        guard columns > 0, rows > 0 else { return [] }
 
         if grid.count != columns * rows {
             grid = [Bool](repeating: false, count: columns * rows)
@@ -63,7 +69,7 @@ struct CharacterFinder {
             }
         }
 
-        var best: (count: Int, minX: Int, minY: Int, maxX: Int, maxY: Int)?
+        var found: [(count: Int, minX: Int, minY: Int, maxX: Int, maxY: Int)] = []
         for start in 0..<grid.count where grid[start] && !visited[start] {
             var count = 0
             var minX = Int.max, minY = Int.max, maxX = 0, maxY = 0
@@ -88,14 +94,13 @@ struct CharacterFinder {
             let aspect = Double(width) / Double(height)
             let filled = Double(count) / Double(width * height)
             guard width >= 6, height >= 4, aspect > 1.1, aspect < 2.4, filled > 0.45 else { continue }
-            if best == nil || count > best!.count {
-                best = (count, minX, minY, maxX, maxY)
-            }
+            found.append((count, minX, minY, maxX, maxY))
         }
 
-        guard let best else { return nil }
         let scale = step * 2
-        return (best.minX * scale, best.minY * scale, (best.maxX - best.minX + 1) * scale, (best.maxY - best.minY + 1) * scale)
+        return found.sorted { $0.count > $1.count }.prefix(6).map {
+            ($0.minX * scale, $0.minY * scale, ($0.maxX - $0.minX + 1) * scale, ($0.maxY - $0.minY + 1) * scale)
+        }
     }
 
     /// The character's body located to two pixels: its left, right and top
@@ -134,7 +139,41 @@ struct CharacterFinder {
         return (left * 2, (right + 1) * 2, top * 2)
     }
 
-        /// Share of an area of the display that has this finder's colour.
+        /// Whether the body with these edges sits on the character's cream tile:
+    /// above its head, beside each arm and between its legs. Other orange
+    /// things on the screen don't.
+    func isOnTile(_ edges: (left: Int, right: Int, top: Int), in buffer: CVPixelBuffer) -> Bool {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard
+            let lumaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
+            let chromaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1)
+        else { return false }
+        let lumaRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let chromaRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+        let width = CVPixelBufferGetWidth(buffer), height = CVPixelBufferGetHeight(buffer)
+        let lumaPointer = lumaBase.assumingMemoryBound(to: UInt8.self)
+        let chromaPointer = chromaBase.assumingMemoryBound(to: UInt8.self)
+
+        func isCream(_ x: Int, _ y: Int) -> Bool {
+            guard x >= 0, y >= 0, x < width, y < height else { return false }
+            let sample = chromaPointer + (y / 2) * chromaRow + (x / 2) * 2
+            return lumaPointer[y * lumaRow + x] >= 225 && abs(Int(sample[0]) - 126) <= 7 && abs(Int(sample[1]) - 129) <= 7
+        }
+
+        let cell = Double(edges.right - edges.left) / 14
+        let middle = (edges.left + edges.right) / 2
+        let armRow = edges.top + Int(4 * cell)
+        let points = [
+            (middle, edges.top - Int(1.5 * cell)),
+            (edges.left - Int(1.5 * cell), armRow),
+            (edges.right + Int(1.5 * cell), armRow),
+            (middle, edges.top + Int(8 * cell)),
+        ]
+        return points.filter { isCream($0.0, $0.1) }.count >= 3
+    }
+
+    /// Share of an area of the display that has this finder's colour.
     func coverage(of area: (x: Int, y: Int, width: Int, height: Int), in buffer: CVPixelBuffer) -> Double {
         CVPixelBufferLockBaseAddress(buffer, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }

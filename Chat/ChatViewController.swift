@@ -51,6 +51,18 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         preferredContentSize = CGSize(width: view.bounds.width, height: 64)
     }
 
+    private let state = ScreenLink.Sender(channel: ChatLink.stateChannel)
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        state.send(1)
+    }
+
+    override func viewDidDisappear(_ animated: Bool) {
+        super.viewDidDisappear(animated)
+        state.send(0)
+    }
+
     func didReceive(_ notification: UNNotification) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             self.field.becomeFirstResponder()

@@ -234,6 +234,24 @@ final class FloatingCharacter: NSObject, ObservableObject {
         }
     }
 
+    /// The smallest the system makes a square floating window, in points.
+    private let smallestSide: CGFloat = 124
+    private let tooBig = ScreenLink.Sender(channel: "dev.alara.phoneuse.window.big")
+
+    /// The system starts the window at the size it was last left at, which
+    /// can be most of the screen's width. The app can't set that size, so
+    /// when the window is larger than the smallest it says so, and whatever
+    /// can touch the screen for the user pinches it down.
+    private func askToShrinkIfBig(triesLeft: Int) {
+        guard triesLeft > 0, isActive, frameRatio == 1, let window = contentWindow else { return }
+        let side = window.bounds.height
+        guard side > smallestSide + 8 else { return }
+        Lab.log("window is \(Int(side)) points; asking for it to be pinched smaller")
+        ScreenTracker.shared.quiet(for: 4)
+        tooBig.send(UInt64(Date().timeIntervalSince1970))
+        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { self.askToShrinkIfBig(triesLeft: triesLeft - 1) }
+    }
+
     /// When the floating window last started.
     private(set) var startedAt: TimeInterval = 0
 
@@ -369,6 +387,7 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
         Lab.log("delegate didStart")
         stopRequestedByApp = false
         startedAt = CACurrentMediaTime()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.askToShrinkIfBig(triesLeft: 2) }
         answerStart(true)
         reportCapabilities()
         reportWindows()
@@ -419,6 +438,7 @@ extension FloatingCharacter: AVPictureInPictureSampleBufferPlaybackDelegate {
 
     func pictureInPictureController(_ controller: AVPictureInPictureController, didTransitionToRenderSize newRenderSize: CMVideoDimensions) {
         Lab.log("delegate renderSize \(newRenderSize.width)x\(newRenderSize.height)")
+        DispatchQueue.main.async { ScreenTracker.shared.quiet(for: 1.5) }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { self.publishShape() }
     }
 

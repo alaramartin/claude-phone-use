@@ -91,10 +91,14 @@ final class ScreenTracker: ObservableObject {
         }
         let now = CACurrentMediaTime()
         if sighting.dimmed {
-            // The system also dims the window for the first seconds after it
-            // starts. A tap is a dimming that follows a stretch of normal.
+            // With the system's buttons enabled, it dims the window when it
+            // is tapped. It also dims it for the first seconds after it
+            // starts, so a tap is a dimming that follows a stretch of normal.
+            // With the buttons off, dimming comes from other things, such as
+            // the chat opening, and means nothing.
             let settled = now - FloatingCharacter.shared.startedAt > 4
-            if !wasDimmed, settled, now - brightSince > 0.8 { tapped() }
+            let buttonsOn = FloatingCharacter.shared.controlsStyle != 2
+            if buttonsOn, !wasDimmed, settled, now - brightSince > 0.8, now > quietUntil { tapped() }
             wasDimmed = true
         } else {
             if wasDimmed { brightSince = now }
@@ -120,7 +124,7 @@ final class ScreenTracker: ObservableObject {
         // After a hold, the window leaving fast is the system springing it to
         // an edge, which means the finger has lifted. The drop is known then,
         // without waiting for the window to arrive.
-        if let held, now - held.time < 20, path.count >= 3 {
+        if let held, now > quietUntil, now - held.time < 20, path.count >= 3 {
             let earlier = path[path.count - 3]
             let elapsed = max(now - earlier.time, 0.001)
             let speed = hypot(point.x - earlier.center.x, point.y - earlier.center.y) / CGFloat(elapsed)
@@ -166,8 +170,13 @@ final class ScreenTracker: ObservableObject {
         guard travelled > 12 else { return }
 
         // The system only ever parks the window against the left or right
-        // edge. Still anywhere else means a finger is holding it there.
+        // edge. Still anywhere else means a finger is holding it there, as
+        // long as it was seen being dragged there.
         guard isParked(rest.center) else {
+            guard wasDragged(upTo: path.count - 1) else {
+                Lab.log(String(format: "STRAY (%.1f, %.1f): it wasn't dragged there", Double(rest.center.x), Double(rest.center.y)))
+                return
+            }
             held = (rest.center, now)
             Lab.log(String(format: "HOLD (%.1f, %.1f)", Double(rest.center.x), Double(rest.center.y)))
             return
@@ -203,7 +212,7 @@ final class ScreenTracker: ObservableObject {
         let start = path[0].center
         let moved = hypot(release.x - start.x, release.y - start.y) > 30
         let away = hypot(release.x - rest.center.x, release.y - rest.center.y) > 25
-        guard moved, away, speeds[slowest] < 600 else {
+        guard moved, away, speeds[slowest] < 600, wasDragged(upTo: slowest) else {
             Lab.log(String(
                 format: "SETTLED (%.1f, %.1f), slowest %.0f pt/s at (%.1f, %.1f)", Double(rest.center.x),
                 Double(rest.center.y), Double(speeds[slowest]), Double(release.x), Double(release.y)))
@@ -212,12 +221,44 @@ final class ScreenTracker: ObservableObject {
         dropped(at: release, landed: rest.center, how: String(format: "at %.0f pt/s", Double(speeds[slowest])))
     }
 
+    /// Whether the path up to an index looks like a finger dragging the
+    /// window: many small steps over some time. The system moving the window
+    /// by itself, or the finder landing on something else for a moment, gives
+    /// a couple of big steps.
+    private func wasDragged(upTo index: Int) -> Bool {
+        guard index >= 6, index < path.count else { return false }
+        guard path[index].time - path[0].time >= 0.2 else { return false }
+        var length: CGFloat = 0
+        for step in 1...index {
+            let size = hypot(path[step].center.x - path[step - 1].center.x, path[step].center.y - path[step - 1].center.y)
+            if size > 70 { return false }
+            length += size
+        }
+        return length >= 30
+    }
+
+    /// Ignores movement for a while: the window is about to be moved or
+    /// covered by something other than a finger.
+    func quiet(for seconds: TimeInterval) {
+        quietUntil = max(quietUntil, CACurrentMediaTime() + seconds)
+        held = nil
+        path.removeAll()
+    }
+
+    /// Ignores movement until told otherwise, or stops doing so.
+    func setChatOpen(_ open: Bool) {
+        quietUntil = CACurrentMediaTime() + (open ? 3600 : 2.5)
+        held = nil
+        path.removeAll()
+    }
+
     private func dropped(at point: CGPoint, landed: CGPoint, how: String) {
         drop = point
         Lab.log(String(
             format: "DROP (%.1f, %.1f) %@, landed (%.1f, %.1f)", Double(point.x), Double(point.y), how,
             Double(landed.x), Double(landed.y)))
         requestPlate()
+        quiet(for: 6)
         ChatNotice.shared.show()
     }
 

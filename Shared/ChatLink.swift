@@ -5,6 +5,8 @@ import Network
 /// back, over a local connection.
 enum ChatLink {
     static let port: UInt16 = 47612
+    /// The overlay says 1 here when it appears and 0 when it goes away.
+    static let stateChannel = "dev.alara.phoneuse.chat.state"
 
     /// The overlay's side: sends a question and waits for the reply. Tries
     /// again for a few seconds if the app can't be reached at once.

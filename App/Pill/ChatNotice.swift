@@ -9,6 +9,7 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
     static let category = "phoneuse.chat"
     private var server: ChatLink.Server?
     private let shown = ScreenLink.Sender(channel: "dev.alara.phoneuse.chat.shown")
+    private var chatState: ScreenLink.Receiver?
 
     func start() {
         let center = UNUserNotificationCenter.current()
@@ -16,6 +17,10 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.category, actions: [], intentIdentifiers: [], options: [])
         ])
+        chatState = ScreenLink.Receiver(channel: ChatLink.stateChannel) { value in
+            Lab.log("chat: \(value == 1 ? "opened" : "closed")")
+            ScreenTracker.shared.setChatOpen(value == 1)
+        }
         let server = ChatLink.Server { question, answer in
             DispatchQueue.main.async {
                 let reply = ScriptedReplies.reply(to: question)
