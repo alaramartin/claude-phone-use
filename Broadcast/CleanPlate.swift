@@ -80,4 +80,29 @@ struct CleanPlate {
     }
 
     var size: (width: Int, height: Int) { (width, height) }
+
+    /// How bright a frame is next to the plate, outside an area: 1 when
+    /// nothing changed, lower when the whole display has been dimmed.
+    func brightness(of buffer: CVPixelBuffer, against area: CGRect) -> Double {
+        guard width > 0, CVPixelBufferGetWidth(buffer) == width, CVPixelBufferGetHeight(buffer) == height else { return 1 }
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddressOfPlane(buffer, 0) else { return 1 }
+        let row = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let pixels = base.assumingMemoryBound(to: UInt8.self)
+        var now = 0, before = 0
+        var y = 16
+        while y < height {
+            var x = 16
+            while x < width {
+                if !area.contains(CGPoint(x: x, y: y)) {
+                    now += Int(pixels[y * row + x])
+                    before += Int(luma[y * width + x])
+                }
+                x += 48
+            }
+            y += 48
+        }
+        return before == 0 ? 1 : Double(now) / Double(before)
+    }
 }

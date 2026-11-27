@@ -25,6 +25,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Claude Phone
+        NSMicrophoneUsageDescription: Claude listens for your question after you tap or drop the character.
+        NSSpeechRecognitionUsageDescription: Claude turns your spoken question into text.
         UIBackgroundModes:
           - audio
         UILaunchScreen: {}

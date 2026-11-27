@@ -10,7 +10,12 @@ final class FloatingCharacter: NSObject, ObservableObject {
 
     @Published private(set) var isFloating = false
     @Published private(set) var isPossible = false
-    @Published var controlsStyle = 2 {
+    /// 0 gives the floating window all of the system's buttons, 1 only close
+    /// and return, 2 none. With 0, a tap dims the window for a few seconds
+    /// and stays in the app underneath, and the buttons stay hidden when this
+    /// is set. With 1, they show whenever it is set and stay until the next
+    /// tap. With 2, a tap brings this app on screen.
+    @Published var controlsStyle = 0 {
         didSet { applyControlsStyle() }
     }
 
@@ -20,7 +25,6 @@ final class FloatingCharacter: NSObject, ObservableObject {
     private let side = 240
     private var frameWidth = 240
     private weak var content: FloatingContentView?
-    private var messageTimer: Timer?
     private var frameRatio = 1
     /// Set when the app itself asks for the window to close, so that the
     /// system handing the screen back isn't taken for a tap on the character.
@@ -133,17 +137,6 @@ final class FloatingCharacter: NSObject, ObservableObject {
         controller?.stopPictureInPicture()
     }
 
-    /// Asks the system to close the floating window and bring the app on
-    /// screen, the way a tap on the window does.
-    func summonApp() {
-        guard let proxy else {
-            Lab.log("summon: no window manager")
-            return
-        }
-        let sent = PUSendBool(proxy, "stopPictureInPictureAndRestoreUserInterface:", true)
-        Lab.log("summon requested, sent=\(sent) app state=\(UIApplication.shared.applicationState.rawValue)")
-    }
-
     /// Closes the floating window without bringing the app on screen. Works
     /// while another app is in front.
     func dismiss() {
@@ -216,20 +209,27 @@ final class FloatingCharacter: NSObject, ObservableObject {
         Lab.log("menu items built=\(items.count) sent=\(sent)")
     }
 
-    /// Shows a reply beside the character. The floating window widens to fit
-    /// it and returns to a square afterwards.
-    func say(_ message: String, for seconds: TimeInterval = 12) {
-        DispatchQueue.main.async {
-            self.content?.message = message
-            self.setFrameWidth(self.side * 3)
-            self.messageTimer?.invalidate()
-            self.messageTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { [weak self] _ in
-                guard let self else { return }
-                self.content?.message = nil
-                self.setFrameWidth(self.side)
-            }
+    /// Widens the floating window into a pill showing the given text, or
+    /// folds it back to the character alone.
+    func showPill(_ text: FloatingContentView.PillText?) {
+        content?.pill = text
+        setFrameWidth(text == nil ? side : side * 3)
+    }
+
+    /// Takes the system's dimming and buttons off the floating window by
+    /// switching its controls off for a moment.
+    func clearSystemControls() {
+        guard UserDefaults.standard.object(forKey: "labKeepControls") == nil else { return }
+        let style = controlsStyle
+        guard style != 2 else { return }
+        controlsStyle = 2
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+            self.controlsStyle = style
         }
     }
+
+    /// When the floating window last started.
+    private(set) var startedAt: TimeInterval = 0
 
     /// Feeds a very wide frame for a moment and then a square one, to see how
     /// small a square the system settles on.
@@ -248,64 +248,22 @@ final class FloatingCharacter: NSObject, ObservableObject {
         shape.send(ScreenLink.Shape(ratio: frameRatio, sidePixels: pixels).packed)
     }
 
-    /// Shows the part of the display the floating window covers, behind the
-    /// character. Nil brings back the cream tile.
-    func showUnder(_ image: UIImage?) {
-        content?.under = image
-    }
-
-    /// Closes the floating window and starts it again half a second later.
-    /// The screen broadcast uses the gap to see what was behind the window.
-    func blink() {
-        guard isActive else { return }
-        Lab.log("blink: closing the window for a moment")
-        dismiss()
-        Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 700_000_000)
-            _ = await self.floatAndWait()
-        }
-    }
-
     private func setFrameWidth(_ width: Int) {
         renderQueue.async {
             guard self.frameWidth != width else { return }
             self.frameWidth = width
             self.pool = nil
             self.frameRatio = width / self.side
-            DispatchQueue.main.async { self.publishShape() }
+            DispatchQueue.main.async {
+                ScreenTracker.shared.expectReshape()
+                self.publishShape()
+            }
             Lab.log("frame size \(width)x\(self.side)")
         }
     }
 
     private var contentWindow: UIWindow? {
         proxy.flatMap { Introspector.ivar(named: "_contentWindow", of: $0) as? UIWindow }
-    }
-
-    /// Removes every opaque backing from the floating window so only the
-    /// character's own pixels are drawn.
-    func setTransparent(_ transparent: Bool) {
-        guard let window = contentWindow else {
-            Lab.log("transparent: no floating window")
-            return
-        }
-        func describe(_ view: UIView, _ depth: Int) {
-            Lab.log("tree \(String(repeating: "  ", count: depth))\(NSStringFromClass(type(of: view))) \(view.frame) opaque=\(view.isOpaque) bg=\(view.backgroundColor.map { "\($0)" } ?? "nil") layer=\(NSStringFromClass(type(of: view.layer)))")
-            view.subviews.forEach { describe($0, depth + 1) }
-        }
-        describe(window, 0)
-        func clear(_ view: UIView) {
-            if view is FloatingContentView { return }
-            if view is TouchProbeView { return }
-            view.isOpaque = !transparent
-            view.backgroundColor = transparent ? .clear : .black
-            view.layer.isOpaque = !transparent
-            if view.layer is AVSampleBufferDisplayLayer || NSStringFromClass(type(of: view.layer)).contains("Video") {
-                view.layer.opacity = transparent ? 0 : 1
-            }
-            view.subviews.forEach(clear)
-        }
-        clear(window)
-        Lab.log("transparent=\(transparent)")
     }
 
     func setStashed(_ stashed: Bool) {
@@ -404,6 +362,7 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
         Lab.log("delegate didStart")
         stopRequestedByApp = false
+        startedAt = CACurrentMediaTime()
         answerStart(true)
         reportCapabilities()
         reportWindows()
@@ -421,6 +380,7 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         Lab.log("delegate didStop")
+        DispatchQueue.main.async { MainActor.assumeIsolated { WindowPill.shared.close() } }
         DispatchQueue.main.async { CharacterSwitch.shared.publish(false) }
         DispatchQueue.main.async { self.isFloating = false }
     }
@@ -431,11 +391,8 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
     ) {
         Lab.log("delegate restoreUserInterface")
         DispatchQueue.main.async {
-            if self.stopRequestedByApp {
-                self.stopRequestedByApp = false
-            } else {
-                MainActor.assumeIsolated { Stage.shared.open() }
-            }
+            self.stopRequestedByApp = false
+            MainActor.assumeIsolated { WindowPill.shared.close() }
             completionHandler(true)
         }
     }

@@ -19,7 +19,7 @@ enum ScreenLink {
 
     /// The character's body is this fraction of the floating window's height
     /// wide, and sits in the middle of a square at the window's right end.
-    static let characterFraction: CGFloat = 0.42
+    static let characterFraction: CGFloat = 0.56
 
     /// How many times wider than tall the floating window is, and its height
     /// in display pixels.
@@ -50,29 +50,35 @@ enum ScreenLink {
         return value
     }
 
-    /// Bounding box of the character in display pixels, plus a frame counter.
+    /// Bounding box of the character's body in display pixels, and whether
+    /// the system has dimmed the floating window, which it does when the
+    /// window is tapped.
     struct Sighting: Equatable {
         var x: Int
         var y: Int
         var width: Int
         var height: Int
+        var dimmed = false
 
         var packed: UInt64 {
-            UInt64(x & 0xFFFF) << 48 | UInt64(y & 0xFFFF) << 32 | UInt64(width & 0xFFFF) << 16 | UInt64(height & 0xFFFF)
+            UInt64(x & 0xFFFF) << 48 | UInt64(y & 0xFFFF) << 32 | UInt64(width & 0xFFFF) << 16
+                | UInt64(height & 0x7FFF) | (dimmed ? 0x8000 : 0)
         }
 
-        init(x: Int, y: Int, width: Int, height: Int) {
+        init(x: Int, y: Int, width: Int, height: Int, dimmed: Bool = false) {
             self.x = x
             self.y = y
             self.width = width
             self.height = height
+            self.dimmed = dimmed
         }
 
         init(packed: UInt64) {
             x = Int(packed >> 48 & 0xFFFF)
             y = Int(packed >> 32 & 0xFFFF)
             width = Int(packed >> 16 & 0xFFFF)
-            height = Int(packed & 0xFFFF)
+            height = Int(packed & 0x7FFF)
+            dimmed = packed & 0x8000 != 0
         }
 
         var isEmpty: Bool { width == 0 || height == 0 }
@@ -114,20 +120,15 @@ enum ScreenLink {
 /// connection. Each message is a 16-byte header (kind, two numbers, byte
 /// count, each 32-bit little-endian) followed by the bytes.
 enum Wire {
-    /// The display under the floating window. First number is width << 16 |
-    /// height, second is left << 16 | top, bytes are RGB.
-    static let patch: UInt32 = 2
     /// The whole display without the floating window. Numbers are width and
     /// height, bytes are RGB.
     static let plate: UInt32 = 3
-    /// Bundle identifier of the app in front, as UTF-8.
-    static let frontApp: UInt32 = 4
 
     /// The extension's end.
     final class Outlet {
         private let queue = DispatchQueue(label: "phoneuse.wire.out")
         private var connection: NWConnection?
-        private var patchInFlight = false
+        private var droppableInFlight = false
 
         private func open() -> NWConnection {
             if let connection, connection.state != .cancelled {
@@ -142,7 +143,7 @@ enum Wire {
                         if self?.connection === fresh {
                             fresh?.cancel()
                             self?.connection = nil
-                            self?.patchInFlight = false
+                            self?.droppableInFlight = false
                         }
                     }
                 default:
@@ -159,8 +160,8 @@ enum Wire {
         func send(kind: UInt32, _ first: UInt32, _ second: UInt32, _ bytes: Data, droppable: Bool = false) {
             queue.async {
                 if droppable {
-                    guard !self.patchInFlight else { return }
-                    self.patchInFlight = true
+                    guard !self.droppableInFlight else { return }
+                    self.droppableInFlight = true
                 }
                 var message = Data(capacity: 16 + bytes.count)
                 for value in [kind, first, second, UInt32(bytes.count)] {
@@ -168,7 +169,7 @@ enum Wire {
                 }
                 message.append(bytes)
                 self.open().send(content: message, completion: .contentProcessed { [weak self] _ in
-                    if droppable { self?.queue.async { self?.patchInFlight = false } }
+                    if droppable { self?.queue.async { self?.droppableInFlight = false } }
                 })
             }
         }

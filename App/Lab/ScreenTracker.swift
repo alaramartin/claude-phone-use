@@ -16,6 +16,25 @@ final class ScreenTracker: ObservableObject {
     private var path: [(time: TimeInterval, center: CGPoint)] = []
     private var restTimer: Timer?
     private var inlet: Wire.Inlet?
+    private let plateRequest = ScreenLink.Sender(channel: ScreenLink.plateChannel)
+    private var wasDimmed = false
+    private var lastCenter: CGPoint?
+    private var quietUntil: TimeInterval = 0
+
+    /// Movement during the next seconds is the window changing shape, and is
+    /// not read as a drop.
+    func expectReshape() {
+        quietUntil = CACurrentMediaTime() + 1.5
+        path.removeAll()
+    }
+    private var brightSince: TimeInterval = 0
+    /// The display without the floating window, as of the last request.
+    private(set) var lastPlate: UIImage?
+
+    /// Asks the screen feed for a picture of the display without the window.
+    func requestPlate() {
+        plateRequest.send(UInt64(Date().timeIntervalSince1970 * 1000))
+    }
 
     func start() {
         guard receivers.isEmpty else { return }
@@ -37,25 +56,15 @@ final class ScreenTracker: ObservableObject {
     }
 
     private func received(kind: UInt32, _ first: UInt32, _ second: UInt32, _ bytes: Data) {
-        switch kind {
-        case Wire.patch:
-            let width = Int(first >> 16), height = Int(first & 0xFFFF)
-            FloatingCharacter.shared.showUnder(Pictures.image(width: width, height: height, rgb: bytes))
-        case Wire.plate:
-            MainActor.assumeIsolated { Stage.shared.receivePlate(width: Int(first), height: Int(second), pixels: bytes) }
-        case Wire.frontApp:
-            if let identifier = String(data: bytes, encoding: .utf8) {
-                MainActor.assumeIsolated { Stage.shared.noteFrontApp(identifier) }
-            }
-        default:
-            break
+        if kind == Wire.plate {
+            lastPlate = Pictures.image(width: Int(first), height: Int(second), rgb: bytes)
+            Lab.log("picture of the screen arrived \(first)x\(second)")
         }
     }
 
     private func screenChanged(_ value: UInt64) {
         guard value != 0 else {
             isBroadcasting = false
-            FloatingCharacter.shared.showUnder(nil)
             Lab.log("broadcast ended")
             return
         }
@@ -68,7 +77,7 @@ final class ScreenTracker: ObservableObject {
         let started = !isBroadcasting
         isBroadcasting = true
         FloatingCharacter.shared.publishShape()
-        if started { FloatingCharacter.shared.blink() }
+        _ = started
         Lab.log("broadcast frames \(Int(width))x\(Int(height)) format=\(code) pixelsPerPoint=\(pixelsPerPoint)")
     }
 
@@ -78,11 +87,30 @@ final class ScreenTracker: ObservableObject {
             Lab.log("track lost")
             return
         }
+        let now = CACurrentMediaTime()
+        if sighting.dimmed {
+            // The system also dims the window for the first seconds after it
+            // starts. A tap is a dimming that follows a stretch of normal.
+            let settled = now - FloatingCharacter.shared.startedAt > 4
+            if !wasDimmed, settled, now - brightSince > 0.8 { tapped() }
+            wasDimmed = true
+        } else {
+            if wasDimmed { brightSince = now }
+            wasDimmed = false
+        }
         let point = CGPoint(
             x: (CGFloat(sighting.x) + CGFloat(sighting.width) / 2) / pixelsPerPoint,
             y: (CGFloat(sighting.y) + CGFloat(sighting.height) / 2) / pixelsPerPoint)
         center = point
-        let now = CACurrentMediaTime()
+        lastCenter = point
+        if let previous = path.last {
+            // The window can't move this fast under a finger. A jump means
+            // the finder picked up something else, or the window reshaped.
+            let elapsed = max(now - previous.time, 0.001)
+            if hypot(point.x - previous.center.x, point.y - previous.center.y) / CGFloat(elapsed) > 6000 {
+                path.removeAll()
+            }
+        }
         path.append((now, point))
         if path.count > 600 { path.removeFirst(path.count - 600) }
 
@@ -92,11 +120,26 @@ final class ScreenTracker: ObservableObject {
         }
     }
 
+    /// The system dims the floating window when it is tapped. That is the
+    /// tap: the dimming comes off again and the pill opens or closes.
+    private func tapped() {
+        Lab.log("TAP on the character")
+        FloatingCharacter.shared.clearSystemControls()
+        let at = center ?? lastCenter
+        requestPlate()
+        Task { @MainActor in WindowPill.shared.toggle(at: at, reason: "tap") }
+    }
+
     /// The window springs to a corner once the finger lifts. Walking back from
     /// the resting point, the spring is the last fast stretch, and the finger
     /// let go at the slowest moment just before it.
     private func cameToRest() {
         guard let rest = path.last else { return }
+        guard CACurrentMediaTime() > quietUntil else {
+            path.removeAll()
+            path.append((CACurrentMediaTime(), rest.center))
+            return
+        }
         defer {
             path.removeAll()
             path.append((CACurrentMediaTime(), rest.center))
@@ -135,7 +178,8 @@ final class ScreenTracker: ObservableObject {
         let kind = speeds[slowest] > 250 ? "FLICK" : "DROP"
         drop = kind == "DROP" ? release : nil
         if kind == "DROP" {
-            Task { @MainActor in Stage.shared.summon(forDropAt: release) }
+            requestPlate()
+            Task { @MainActor in WindowPill.shared.open(at: release, reason: "drop") }
         }
         Lab.log(String(
             format: "%@ (%.1f, %.1f) at %.0f pt/s, landed (%.1f, %.1f), %d samples", kind,

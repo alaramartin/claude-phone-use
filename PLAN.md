@@ -94,10 +94,27 @@ Built and run on the phone on 2026-11-26, and rejected by Alara as a bad experie
 - **See-through window by drawing the screen inside it.** The extension streamed the part of the display under the window and the app drew it behind a smaller character (`Wire`, `CleanPlate`, `FloatingContentView.under`). On the phone it lagged while the window moved and was often wrong.
 - The window's own size is the system's: 124 points square at its smallest.
 
+## The pill inside the character's window
+
+Alara's decision, 2026-11-26: the pill stays inside the character's window with no app switch and takes the question by voice for now. Typing is still wanted.
+
+Built and watched in the iPad simulator, with the simulator's screen fed in from the Mac:
+
+- **One tap.** With all of the system's buttons enabled on the floating window (`controlsStyle` 0), a tap makes the system dim the window and show its buttons, and stays in the app underneath. The screen feed sees the character's colour darken and reports it; the app counts that as the tap (`ScreenTracker.tapped`). The app then switches the buttons off and on again within half a second, which removes the dimming, and it does not come back. Dimming in the first four seconds after the window starts, and dimming of the whole display (an alert, Control Center), are not taps.
+- **Other settings.** With only close and return enabled (1), the buttons appear whenever the setting is applied and stay until the next tap. With none (2), a tap brings the app on screen.
+- **The pill.** A tap or a drop widens the window to 3:1 with the character at the right (`WindowPill`, `FloatingContentView`). It shows LISTENING and the words as they are spoken (`Listener`: the microphone and on-device speech recognition), then the scripted reply for nine seconds, then folds back. A tap while it is open closes it.
+- Jumps of the tracked character faster than a finger can move, and movement in the second and a half after the window changes shape, are not drops.
+
+Not yet run on the phone:
+
+- The microphone starting while another app is in front.
+- How large the floating window is with all of the system's buttons enabled. On the phone it measured 288 and 189 points with that setting earlier, against 124 with none.
+- Tap detection at the phone's frame rate and colours.
+
 Open, in Alara's order of priority:
 
-1. A pill that is part of the character's window, opening on one tap or a drop, with no app switch. The floating window receives no touches, so nothing typed can reach it; the two routes tried for touches failed.
-2. A character with no visible background, without the lag.
+1. Typing in the pill. The floating window receives no touches, so nothing typed can reach it; the two routes tried for touches failed.
+2. A character with no visible background, and a window no larger than the character needs.
 3. Knowing what is under the character without screen sharing (the phone's accessibility tree, through the automation layer of step 4).
 
 Before a build goes to the phone, run it in the simulator with the screen fed in from the Mac, and look at it.
@@ -106,9 +123,10 @@ Before a build goes to the phone, run it in the simulator with the screen fed in
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`.
 - `App/Float` draws the character and runs the floating window.
-- `App/Pill` has the text prompt and what the app draws inside the floating window.
+- `App/Pill` has the pill, the listener and what the app draws inside the floating window.
 - `App/Lab` records what the phone exposes about the floating window and writes it to `Documents/lab.log` in the app's container. It also follows the character's position from the screen broadcast.
-- `Broadcast` is the screen broadcast extension. It finds the character in each frame of the display and keeps the picture of what is under the floating window.
+- `Broadcast` is the screen broadcast extension. `ScreenFeed` finds the character in each frame of the display, notices the system dimming it, and keeps the picture of what is under the floating window.
 - `Controls` is the Control Center toggle.
 - `Shared` is what the app and its extensions have in common: the channels they talk over and the toggle's action.
 - `scripts/phone.sh` builds, installs and launches on the iPhone and copies the lab log back.
+- `scripts/simfeed.sh` and `tools/simfeed` feed the simulator's own screen to the app, in place of the screen broadcast.

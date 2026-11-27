@@ -7,6 +7,16 @@ struct CharacterFinder {
     var cr: ClosedRange<UInt8> = 160...192
     var luma: ClosedRange<UInt8> = 100...190
 
+    /// A finder for the character as it looks when the system dims the
+    /// floating window.
+    static var dimmed: CharacterFinder {
+        var finder = CharacterFinder()
+        finder.cb = 100...122
+        finder.cr = 146...166
+        finder.luma = 55...100
+        return finder
+    }
+
     /// Chroma samples skipped between probes on each axis.
     let step = 4
 
@@ -124,7 +134,38 @@ struct CharacterFinder {
         return (left * 2, (right + 1) * 2, top * 2)
     }
 
-        private mutating func visit(_ cell: Int) {
+        /// Share of an area of the display that has this finder's colour.
+    func coverage(of area: (x: Int, y: Int, width: Int, height: Int), in buffer: CVPixelBuffer) -> Double {
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        guard
+            let lumaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 0),
+            let chromaBase = CVPixelBufferGetBaseAddressOfPlane(buffer, 1)
+        else { return 0 }
+        let lumaRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 0)
+        let chromaRow = CVPixelBufferGetBytesPerRowOfPlane(buffer, 1)
+        let chromaWidth = CVPixelBufferGetWidthOfPlane(buffer, 1)
+        let chromaHeight = CVPixelBufferGetHeightOfPlane(buffer, 1)
+        let lumaPointer = lumaBase.assumingMemoryBound(to: UInt8.self)
+        let chromaPointer = chromaBase.assumingMemoryBound(to: UInt8.self)
+        var probes = 0, matches = 0
+        var row = max(0, area.y / 2)
+        while row < min(chromaHeight, (area.y + area.height) / 2) {
+            var column = max(0, area.x / 2)
+            while column < min(chromaWidth, (area.x + area.width) / 2) {
+                let sample = chromaPointer + row * chromaRow + column * 2
+                probes += 1
+                if cb.contains(sample[0]), cr.contains(sample[1]), luma.contains(lumaPointer[row * 2 * lumaRow + column * 2]) {
+                    matches += 1
+                }
+                column += 2
+            }
+            row += 2
+        }
+        return probes == 0 ? 0 : Double(matches) / Double(probes)
+    }
+
+    private mutating func visit(_ cell: Int) {
         guard grid[cell], !visited[cell] else { return }
         visited[cell] = true
         stack.append(cell)

@@ -21,7 +21,12 @@ struct LabScreen: View {
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                     Button(character.isFloating ? "Bring back" : "Float now") {
-                        character.isFloating ? character.land() : character.float()
+                        if character.isFloating {
+                            character.land()
+                        } else {
+                            Listener.shared.requestAccess()
+                            character.float()
+                        }
                     }
                     .buttonStyle(.borderedProminent)
                     .tint(Color(red: 0.851, green: 0.467, blue: 0.341))
@@ -60,16 +65,8 @@ struct LabScreen: View {
                     Button("Stash") { character.setStashed(true) }
                     Button("Unstash") { character.setStashed(false) }
                     Button("Report") { character.reportCapabilities() }
-                    Button("Clear") { character.setTransparent(true) }
-                    Button("Tile") { character.setTransparent(false) }
-                    Button("Say") { character.say("How about: \u{201C}Sounds good, see you at 7!\u{201D}") }
+                    Button("Pill") { Task { @MainActor in WindowPill.shared.toggle(at: nil, reason: "lab button") } }
                     Button("Shrink") { character.shrink(ratio: 6) }
-                    Button("Summon in 5 s") {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { character.summonApp() }
-                    }
-                    Button("Open Safari in 3 s") {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { AppSwitcher.open("com.apple.mobilesafari") }
-                    }
                 }
                 .buttonStyle(.bordered)
                 .font(.footnote)
