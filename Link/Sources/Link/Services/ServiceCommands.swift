@@ -14,6 +14,7 @@ public enum ServiceCommands {
         Tool.commands["press"] = press
         Tool.commands["hid-services"] = hidServices
         Tool.commands["ax-dump"] = axDump
+        Tool.commands["display"] = display
     }
 
     struct Target {
@@ -242,6 +243,7 @@ public enum ServiceCommands {
     static func probeDTX(_ stream: ByteStream, target: Target) async throws {
         let connection = DTXConnection(stream: stream)
         if let log = target.log { await connection.setLog(log) }
+        await connection.answer("hostAPIVersion", with: NSNumber(value: 7))
         try await connection.start()
         do {
             let caps = try await connection.waitForCapabilities(timeout: 3)
@@ -268,10 +270,22 @@ public enum ServiceCommands {
         }
     }
 
+    // MARK: Device info
+
+    static func display(_ arguments: [String]) async {
+        await run(arguments) { target, session in
+            let connection = try await DeviceService.connect(named: DeviceInfoService.serviceName, in: session.info, dial: target.dial, log: target.log)
+            let info = try await DeviceInfoService(connection: connection).displayInfo()
+            print(XPCDescribe.render(info, indent: 0))
+            if let size = DeviceInfoService.pointSize(in: info) { print("main display: \(size.width) x \(size.height) points") }
+            await connection.close()
+        }
+    }
+
     // MARK: Input
 
     /// A point from the command line: fractions of the screen if both are at most 1, else points
-    /// on a screen of `--size WxH` (402x874, the iPhone 16 Pro, by default).
+    /// on a screen of `--size WxH` (the device's display info, or 402x874 for the iPhone 16 Pro).
     static func point(_ xs: String, _ ys: String, options: [String: String]) -> (Double, Double)? {
         guard let x = Double(xs), let y = Double(ys) else { return nil }
         if x <= 1 && y <= 1 { return (x, y) }
@@ -298,10 +312,24 @@ public enum ServiceCommands {
         }
     }
 
+    /// The options with `size` filled in from the device's display info when points are given without one.
+    static func sizedOptions(_ target: Target, _ info: RSDPeerInfo, values: [String]) async -> [String: String] {
+        var options = target.options
+        guard options["size"] == nil, values.contains(where: { (Double($0) ?? 0) > 1 }) else { return options }
+        if let connection = try? await DeviceService.connect(named: DeviceInfoService.serviceName, in: info, dial: target.dial, log: target.log) {
+            if let display = try? await DeviceInfoService(connection: connection).displayInfo(), let size = DeviceInfoService.pointSize(in: display) {
+                options["size"] = "\(size.width)x\(size.height)"
+            }
+            await connection.close()
+        }
+        return options
+    }
+
     static func tap(_ arguments: [String]) async {
         await run(arguments) { target, session in
             let info = session.info
-            guard target.rest.count == 2, let (x, y) = point(target.rest[0], target.rest[1], options: target.options) else {
+            let options = await sizedOptions(target, info, values: target.rest)
+            guard target.rest.count == 2, let (x, y) = point(target.rest[0], target.rest[1], options: options) else {
                 RSDCommands.usage("linktool tap <x> <y> [--size WxH] [--route indigo] [--service 0x101]")
                 return
             }
@@ -321,8 +349,9 @@ public enum ServiceCommands {
     static func swipe(_ arguments: [String]) async {
         await run(arguments) { target, session in
             let info = session.info
-            guard target.rest.count == 4, let a = point(target.rest[0], target.rest[1], options: target.options),
-                  let b = point(target.rest[2], target.rest[3], options: target.options) else {
+            let options = await sizedOptions(target, info, values: target.rest)
+            guard target.rest.count == 4, let a = point(target.rest[0], target.rest[1], options: options),
+                  let b = point(target.rest[2], target.rest[3], options: options) else {
                 RSDCommands.usage("linktool swipe <x1> <y1> <x2> <y2> [--size WxH]")
                 return
             }
@@ -377,7 +406,7 @@ public enum ServiceCommands {
             for (i, element) in elements.enumerated() {
                 print("\(i + 1). \(element.caption ?? "(no caption)")")
                 if target.options["verbose"] != nil {
-                    for (path, value) in element.strings { print("     \(path): \(value)") }
+                    print("     " + String(describing: element.raw).replacingOccurrences(of: "\n", with: "\n     "))
                 }
             }
             print("\(elements.count) elements")

@@ -85,3 +85,48 @@ public struct AppService {
                                                       input: Self.launchInput(bundleIdentifier: bundleIdentifier, terminateExisting: terminateExisting)))
     }
 }
+
+/// The device's `com.apple.coredevice.deviceinfo`: device, display and lock state.
+public struct DeviceInfoService {
+    public static let serviceName = "com.apple.coredevice.deviceinfo"
+    public static let getDisplayInfo = "com.apple.coredevice.feature.getdisplayinfo"
+    public static let getLockState = "com.apple.coredevice.feature.getlockstate"
+
+    public let connection: RemoteXPCConnection
+
+    public init(connection: RemoteXPCConnection) {
+        self.connection = connection
+    }
+
+    public func displayInfo() async throws -> XPCObject {
+        try await connection.invoke(CoreDeviceRequest(feature: Self.getDisplayInfo))
+    }
+
+    public func lockState() async throws -> XPCObject {
+        try await connection.invoke(CoreDeviceRequest(feature: Self.getLockState))
+    }
+
+    /// The main display's size in points, from a display info reply: the first `bounds`
+    /// (or `size`) dictionary with width and height found in it.
+    public static func pointSize(in info: XPCObject) -> (width: Double, height: Double)? {
+        func search(_ object: XPCObject) -> (Double, Double)? {
+            switch object {
+            case .dictionary(let d):
+                for key in ["bounds", "size"] {
+                    if let box = d[key] {
+                        if let w = box["width"]?.double, let h = box["height"]?.double { return (w, h) }
+                        if let size = box["size"], let w = size["width"]?.double, let h = size["height"]?.double { return (w, h) }
+                    }
+                }
+                for (_, value) in d { if let found = search(value) { return found } }
+                return nil
+            case .array(let items):
+                for item in items { if let found = search(item) { return found } }
+                return nil
+            default:
+                return nil
+            }
+        }
+        return search(info)
+    }
+}

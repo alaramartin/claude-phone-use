@@ -297,6 +297,8 @@ public actor DTXConnection {
     private var nextChannel: Int32 = 1
 
     public nonisolated let incoming = AsyncQueue<DTXMessage>()
+    /// Objects to answer the device's own calls with, by selector. Other calls that expect a reply get an empty OK.
+    private var answers: [String: Any] = [:]
     /// The capabilities the device published, once its first message has arrived.
     public private(set) var deviceCapabilities: [String: Any]?
     public var log: ((String) -> Void)?
@@ -306,6 +308,8 @@ public actor DTXConnection {
     }
 
     public func setLog(_ log: @escaping (String) -> Void) { self.log = log }
+
+    public func answer(_ selector: String, with object: Any) { answers[selector] = object }
 
     /// Starts reading and publishes the host's capabilities on channel 0.
     public func start() async throws {
@@ -399,7 +403,12 @@ public actor DTXConnection {
             deviceCapabilities = (message.arguments.first?.object as? [String: Any]) ?? [:]
         }
         if message.expectsReply, message.conversationIndex == 0 {
-            try await send(.ok(replyingTo: message))
+            if let selector = message.selector, let object = answers[selector] {
+                try await send(DTXMessage(kind: .object, identifier: message.identifier, conversationIndex: 1, channel: message.channel,
+                                          expectsReply: false, payload: DTXArchive.archive(object)))
+            } else {
+                try await send(.ok(replyingTo: message))
+            }
         }
         if message.conversationIndex == 0 {
             incoming.push(message)

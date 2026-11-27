@@ -262,6 +262,12 @@ import Testing
         _ = try await connection.incoming.next()
         let pushed = try await connection.incoming.next()
         #expect(pushed.selector == "hostInspectorCurrentElementChanged:")
+
+        await connection.answer("hostAPIVersion", with: NSNumber(value: 7))
+        try await device.write(DTXMessage.call("hostAPIVersion", identifier: 3, channel: 0, expectsReply: true).encoded())
+        let version = try await nextFromClient()
+        #expect(version.kind == 3 && version.identifier == 3 && version.conversationIndex == 1)
+        #expect(version.object as? Int == 7)
         await connection.close()
     }
 }
@@ -329,5 +335,25 @@ import Testing
         _ = try await PlistFraming.read(from: StreamReader(device))
         try await device.write(try PlistFraming.frame(["Request": "RSDCheckin"]) + PlistFraming.frame(["Request": "StartService", "Error": "ServiceProhibited"]))
         await #expect(throws: CheckinError.self) { _ = try await task.value }
+    }
+}
+
+@Suite struct DisplayInfo {
+    @Test func pointSizeFromBounds() {
+        let info: XPCObject = ["displays": [
+            ["displayId": .int64(1), "bounds": ["origin": ["x": .double(0), "y": .double(0)], "size": ["width": .double(402), "height": .double(874)]], "pointScale": .double(3)],
+        ]]
+        let size = DeviceInfoService.pointSize(in: info)
+        #expect(size?.width == 402 && size?.height == 874)
+        #expect(DeviceInfoService.pointSize(in: ["nothing": true]) == nil)
+    }
+
+    @Test func commandLinePoints() {
+        let fraction = ServiceCommands.point("0.5", "0.25", options: [:])
+        #expect(fraction?.0 == 0.5 && fraction?.1 == 0.25)
+        let points = ServiceCommands.point("201", "437", options: [:])
+        #expect(points?.0 == 0.5 && points?.1 == 0.5)
+        let custom = ServiceCommands.point("100", "100", options: ["size": "200x400"])
+        #expect(custom?.0 == 0.5 && custom?.1 == 0.25)
     }
 }
