@@ -2,7 +2,7 @@ name: PhoneUse
 options:
   bundleIdPrefix: dev.alara
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "26.0"
   createIntermediateGroups: true
 settings:
   base:
@@ -17,8 +17,10 @@ targets:
     sources:
       - App
       - Shared
+      - Controls/Assets.xcassets
     dependencies:
       - target: PhoneUseBroadcast
+      - target: PhoneUseControls
     info:
       path: App/Info.plist
       properties:
@@ -32,6 +34,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse
         SWIFT_OBJC_BRIDGING_HEADER: App/Support/PhoneUse-Bridging-Header.h
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
         TARGETED_DEVICE_FAMILY: "1,2"
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"
   PhoneUseBroadcast:
@@ -51,4 +54,20 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse.broadcast
+        ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+  PhoneUseControls:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Controls
+      - Shared
+    info:
+      path: Controls/Info.plist
+      properties:
+        CFBundleDisplayName: Claude Phone
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.alara.phoneuse.controls
         ENABLE_USER_SCRIPT_SANDBOXING: "NO"

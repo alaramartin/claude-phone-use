@@ -12,6 +12,7 @@ final class SampleHandler: RPBroadcastSampleHandler {
     private var keeper = FrameKeeper()
     private var plate = CleanPlate()
     private var shapeReceiver: ScreenLink.Receiver?
+    private var offReceiver: ScreenLink.Receiver?
     private var windowRatio: CGFloat = 1
     private var lastSeen: TimeInterval = 0
     private var captureReceiver: ScreenLink.Receiver?
@@ -26,6 +27,12 @@ final class SampleHandler: RPBroadcastSampleHandler {
             self.lock.lock()
             self.pendingCapture = value
             self.lock.unlock()
+        }
+        offReceiver = ScreenLink.Receiver(channel: ScreenLink.offChannel, queue: .main) { [weak self] _ in
+            let reason = NSError(
+                domain: "dev.alara.phoneuse", code: 0,
+                userInfo: [NSLocalizedFailureReasonErrorKey: "Claude is off and no longer watching the screen."])
+            self?.finishBroadcastWithError(reason)
         }
         shapeReceiver = ScreenLink.Receiver(channel: ScreenLink.shapeChannel, queue: .global()) { [weak self] value in
             guard let self else { return }

@@ -15,7 +15,7 @@ struct LabScreen: View {
                     .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text(character.isFloating ? "Floating" : "In the app")
+                    Label(character.isFloating ? "Floating" : "In the app", image: "character")
                         .font(.title3.weight(.semibold))
                     Text(character.isPossible ? "Leave the app and the character follows you." : "The floating window isn't ready.")
                         .font(.subheadline)

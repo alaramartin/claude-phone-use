@@ -8,6 +8,7 @@ struct PhoneUseApp: App {
         ScreenTracker.shared.start()
         AskPrompt.shared.start()
         FloatingCharacter.shared.arm()
+        Task { @MainActor in CharacterSwitch.shared.start() }
     }
 
     var body: some Scene {

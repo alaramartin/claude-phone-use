@@ -70,6 +70,42 @@ final class FloatingCharacter: NSObject, ObservableObject {
         }
     }
 
+    var isActive: Bool { controller?.isPictureInPictureActive ?? false }
+
+    private var startWaiters: [(Bool) -> Void] = []
+
+    /// Starts the floating window and reports whether the system started it.
+    @MainActor
+    func floatAndWait(timeout: TimeInterval = 2.5) async -> Bool {
+        arm()
+        guard let controller else { return false }
+        if controller.isPictureInPictureActive { return true }
+        return await withCheckedContinuation { continuation in
+            var finished = false
+            let finish: (Bool) -> Void = { started in
+                guard !finished else { return }
+                finished = true
+                continuation.resume(returning: started)
+            }
+            startWaiters.append(finish)
+            Lab.log("float requested by the switch, possible=\(controller.isPictureInPicturePossible)")
+            controller.startPictureInPicture()
+            DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
+                if !finished { Lab.log("switch: no answer from the system after \(timeout) s") }
+                finish(controller.isPictureInPictureActive)
+            }
+        }
+    }
+
+    private func answerStart(_ started: Bool) {
+        DispatchQueue.main.async {
+            let waiters = self.startWaiters
+            self.startWaiters = []
+            waiters.forEach { $0(started) }
+            CharacterSwitch.shared.publish(started)
+        }
+    }
+
     func float() {
         Lab.log("float requested")
         controller?.startPictureInPicture()
@@ -303,6 +339,7 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStartPictureInPicture(_ controller: AVPictureInPictureController) {
         Lab.log("delegate didStart")
+        answerStart(true)
         reportCapabilities()
         reportWindows()
         DispatchQueue.main.async { self.isFloating = true }
@@ -310,6 +347,7 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureController(_ controller: AVPictureInPictureController, failedToStartPictureInPictureWithError error: Error) {
         Lab.log("delegate failedToStart \(error)")
+        answerStart(false)
     }
 
     func pictureInPictureControllerWillStopPictureInPicture(_ controller: AVPictureInPictureController) {
@@ -318,6 +356,7 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
 
     func pictureInPictureControllerDidStopPictureInPicture(_ controller: AVPictureInPictureController) {
         Lab.log("delegate didStop")
+        DispatchQueue.main.async { CharacterSwitch.shared.publish(false) }
         DispatchQueue.main.async { self.isFloating = false }
     }
 

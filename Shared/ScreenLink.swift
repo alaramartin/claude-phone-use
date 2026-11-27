@@ -11,6 +11,8 @@ enum ScreenLink {
     /// App to extension: send the frame from a moment and the picture under
     /// a point. See `CaptureRequest`.
     static let captureChannel = "dev.alara.phoneuse.capture"
+    /// App to extension: stop watching the screen.
+    static let offChannel = "dev.alara.phoneuse.off"
     /// App to extension: how many times wider than tall the floating window is.
     static let shapeChannel = "dev.alara.phoneuse.shape"
 
