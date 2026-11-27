@@ -54,18 +54,32 @@ public final class StreamReader {
     }
 }
 
-/// Runs an async operation with a deadline.
+/// Runs an async operation with a deadline. At the deadline it throws at once and cancels the
+/// operation, without waiting for an operation that does not stop when cancelled.
 public func withTimeout<T>(_ seconds: Double, _ what: String, _ body: @escaping () async throws -> T) async throws -> T {
-    try await withThrowingTaskGroup(of: T.self) { group in
-        group.addTask { try await body() }
-        group.addTask {
-            try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
-            throw StreamError.timedOut(what)
+    let once = Once()
+    let box = TaskBox()
+    return try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<T, Error>) in
+        let work = Task {
+            do {
+                let value = try await body()
+                once.run { continuation.resume(returning: value) }
+            } catch {
+                once.run { continuation.resume(throwing: error) }
+            }
+            box.timer?.cancel()
         }
-        guard let first = try await group.next() else { throw StreamError.timedOut(what) }
-        group.cancelAll()
-        return first
+        box.timer = Task {
+            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+            if Task.isCancelled { return }
+            once.run { continuation.resume(throwing: StreamError.timedOut(what)) }
+            work.cancel()
+        }
     }
+}
+
+private final class TaskBox: @unchecked Sendable {
+    var timer: Task<Void, Never>?
 }
 
 /// A TCP connection through Network.framework.
