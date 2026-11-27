@@ -70,6 +70,8 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
 
     private var brain: Brain?
     private var answering = false
+    /// When the current answer's first words arrived.
+    private var firstWords: Date?
 
     func didReceive(_ notification: UNNotification) {
         let content = notification.request.content
@@ -133,14 +135,21 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         show("…", in: entry)
         answering = true
         let started = Date()
+        firstWords = nil
         Task { @MainActor in
             let answer = await brain.ask(question) { [weak self] sofar in
-                if !sofar.isEmpty { self?.show(sofar, in: entry) }
+                guard let self, !sofar.isEmpty else { return }
+                if self.firstWords == nil {
+                    self.firstWords = Date()
+                    NSLog("PhoneUseChat first words after %.2f s", Date().timeIntervalSince(started))
+                }
+                self.show(sofar, in: entry)
             }
             self.answering = false
             self.show(answer, in: entry)
             self.focusField()
-            NSLog("PhoneUseChat answered in %.2f s", Date().timeIntervalSince(started))
+            let first = self.firstWords.map { String(format: "%.2f s", $0.timeIntervalSince(started)) } ?? "none streamed"
+            NSLog("PhoneUseChat answered in %.2f s, first words %@", Date().timeIntervalSince(started), first)
         }
         return false
     }

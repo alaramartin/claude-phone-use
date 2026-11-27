@@ -38,25 +38,49 @@ final class Brain: @unchecked Sendable {
     }
 
     private let screen: Task<Screen, Never>
-    private var session: LanguageModelSession?
+    private var session: LanguageModelSession
+    /// Whether `session` has had no prompt yet, so the next prompt starts
+    /// with the screen text.
+    private var sessionIsNew = true
     private var turns: [Turn] = []
     private let log: (String) -> Void
 
     /// Waits up to `handoverLimit` for the app to hand over the text for
     /// `askID`. If it doesn't arrive, reads the text in the picture at
-    /// `imageURL`, off the main thread.
+    /// `imageURL`, off the main thread. The session for the first question
+    /// is made here and warmed up straight away, then warmed again with the
+    /// screen text once that is known.
     init(askID: String?, imageURL: URL?, log: @escaping (String) -> Void = { _ in }) {
         self.log = log
+        let session = LanguageModelSession(model: Self.model, instructions: Self.instructions)
+        self.session = session
+        Task.detached(priority: .userInitiated) {
+            guard case .available = Self.model.availability else { return }
+            session.prewarm()
+            log("brain: warming up the model")
+        }
         screen = Task.detached(priority: .userInitiated) {
             let start = Date()
+            let screen: Screen
             if let askID, let text = await ScreenDrop.wait(for: askID, limit: Self.handoverLimit) {
-                return .handed(text, waited: Date().timeIntervalSince(start))
+                screen = .handed(text, waited: Date().timeIntervalSince(start))
+            } else if let data = imageURL.flatMap(Self.read) {
+                switch ScreenReader.read(data) {
+                case .text(let text, let seconds): screen = .recognized(text, seconds: seconds)
+                case .failed(let reason): screen = .failed(reason)
+                }
+            } else {
+                screen = .noPicture
             }
-            guard let data = imageURL.flatMap(Self.read) else { return .noPicture }
-            switch ScreenReader.read(data) {
-            case .text(let text, let seconds): return .recognized(text, seconds: seconds)
-            case .failed(let reason): return .failed(reason)
+            switch screen {
+            case .handed(let text, _), .recognized(let text, _):
+                if case .available = Self.model.availability {
+                    session.prewarm(promptPrefix: Prompt(Self.screenPart(text)))
+                    log("brain: warming up the model with the screen text")
+                }
+            case .noPicture, .failed: break
             }
+            return screen
         }
     }
 
@@ -120,15 +144,17 @@ final class Brain: @unchecked Sendable {
     private func answer(
         _ question: String, screenText: String, fresh: Bool, partial: @escaping @MainActor (String) -> Void
     ) async throws -> String {
-        if fresh { session = nil }
-        let isNew = session == nil
-        let session = self.session ?? LanguageModelSession(model: Self.model, instructions: Self.instructions)
-        self.session = session
+        if fresh {
+            session = LanguageModelSession(model: Self.model, instructions: Self.instructions)
+            sessionIsNew = true
+        }
+        let isNew = sessionIsNew
+        sessionIsNew = false
+        let session = self.session
 
         var prompt = ""
         if isNew {
-            let shown = screenText.isEmpty ? "(no text was found on the screen)" : screenText
-            prompt += "Text on the screen:\n\(shown)\n\n"
+            prompt += Self.screenPart(screenText)
             let earlier = turns.map { "Question: \($0.question)\nAnswer: \($0.answer)" }
             if !earlier.isEmpty {
                 prompt += "Conversation so far:\n\(earlier.joined(separator: "\n\n"))\n\n"
@@ -145,6 +171,13 @@ final class Brain: @unchecked Sendable {
             await partial(sofar)
         }
         return reply
+    }
+
+    /// How a session's first prompt begins. The warm-up uses the same text
+    /// as its prefix.
+    private static func screenPart(_ screenText: String) -> String {
+        let shown = screenText.isEmpty ? "(no text was found on the screen)" : screenText
+        return "Text on the screen:\n\(shown)\n\n"
     }
 
     private static func read(_ url: URL) -> Data? {
