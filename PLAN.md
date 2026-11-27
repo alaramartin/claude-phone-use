@@ -140,6 +140,16 @@ Open, in Alara's order of priority:
 
 Before a build goes to the phone, run it in the simulator with the screen fed in from the Mac, and look at it.
 
+## Where step 4 stands
+
+First check, from the Mac over the cable, with pymobiledevice3 11.65 in `build/tools/pmd3` (a tool for exploring, not part of the app) and its no-root tunnel (`PYMOBILEDEVICE3_USERSPACE=1`), on the phone at iOS 27.2.1:
+
+- **Screenshots work.** `developer dvt screenshot` returns the phone's screen at 1206x2622, with no screen broadcast.
+- **The accessibility tree is readable.** `developer accessibility list-items` lists the elements of the app in front with their labels and roles.
+- **Touch input is there but not reachable yet.** iOS 27 has `com.apple.coredevice.hid.universalhidservice` (tap, drag, type) and `com.apple.coredevice.displayservice` (screen stream). The tap command needs the display service, which comes with the iOS 27 developer disk image (27B52). The phone has the one Xcode 26.6 mounted (17F113).
+
+Next: mount the iOS 27 developer disk image, tap from the Mac, then find the floating window in the accessibility tree. After that, the same services from the phone itself through a loopback VPN.
+
 ## Layout
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`.
