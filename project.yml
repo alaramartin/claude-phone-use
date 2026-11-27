@@ -36,6 +36,8 @@ targets:
         CFBundleDisplayName: Claude Phone
         PhoneUseKeychainGroup: $(AppIdentifierPrefix)dev.alara.phoneuse.shared
         UILaunchScreen: {}
+        UIBackgroundModes:
+          - audio
         NSRemindersFullAccessUsageDescription: Claude Phone adds a reminder when you tap Add reminder under an answer.
         NSCalendarsWriteOnlyAccessUsageDescription: Claude Phone adds an event when you tap Add to Calendar under an answer.
         NSLocalNetworkUsageDescription: Claude Phone checks whether it can reach this iPhone's own developer services over the local network.

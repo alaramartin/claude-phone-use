@@ -4,11 +4,13 @@ import Link
 import Network
 import Security
 import SwiftUI
+import UIKit
 
 /// Opens a tunnel to this iPhone's own developer services with the pair record from
-/// `linktool pair-usb`, then lists the services RSD offers inside it.
+/// `linktool pair-usb`, lists the services RSD offers inside it, and runs one test at a time
+/// through them: a screenshot, taps, typing, the home button and the accessibility tree.
 struct PhoneLinkScreen: View {
-    @State private var link = PhoneLink()
+    @State private var link = PhoneLink.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -20,6 +22,13 @@ struct PhoneLinkScreen: View {
             }
 
             Text(link.recordStatus)
+
+            Toggle("Stay awake in background", isOn: Binding(get: { link.stayAwake }, set: { link.stayAwake = $0 }))
+                .fixedSize()
+
+            if link.isReady {
+                tests
+            }
 
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
@@ -36,21 +45,61 @@ struct PhoneLinkScreen: View {
         .background(Color(red: 0.98, green: 0.976, blue: 0.96).ignoresSafeArea())
         .onAppear { link.loadRecord() }
     }
+
+    private var tests: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 24) {
+                Button("Screenshot") { link.test(.screenshot) }
+                Button("Home button") { link.test(.home) }
+                Button("Accessibility tree") { link.test(.accessibilityTree) }
+            }
+            HStack(spacing: 24) {
+                Button("Tap test in 5 s") { link.test(.tap(stream: false)) }
+                Button("Tap test with stream in 5 s") { link.test(.tap(stream: true)) }
+            }
+            Button("Type test in 5 s") { link.test(.type) }
+            if let shot = link.lastShot {
+                Image(uiImage: shot)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(height: 160)
+            }
+        }
+        .disabled(link.isTesting)
+    }
 }
 
 @MainActor
 @Observable
 final class PhoneLink {
+    static let shared = PhoneLink()
+
+    enum Test {
+        case screenshot
+        case tap(stream: Bool)
+        case type
+        case home
+        case accessibilityTree
+    }
+
     private(set) var lines: [String] = []
     private(set) var recordStatus = "Pair record: checking"
     private(set) var isBusy = false
     private(set) var isConnected = false
+    private(set) var isTesting = false
+    private(set) var lastShot: UIImage?
+    var stayAwake = true {
+        didSet { KeepAwake.shared.setOn(stayAwake && (isConnected || isTesting)) }
+    }
+
+    var isReady: Bool { rsd != nil }
 
     private var record: PairRecord?
     private var task: Task<Void, Never>?
     private var control: SocketStream?
     private var tunnelSocket: SocketStream?
     private var tunnel: Tunnel?
+    private var rsd: RSDSession?
     private var started = Date()
 
     func loadRecord() {
@@ -182,18 +231,25 @@ final class PhoneLink {
         step("tunnel up: client \(parameters.clientAddress) netmask \(parameters.netmask) mtu \(parameters.mtu), server \(parameters.serverAddress), RSD port \(parameters.serverRSDPort)")
         step("tunnel parameters: \(parameters.raw)")
         isConnected = true
+        KeepAwake.shared.setOn(stayAwake)
 
         let rsdStream = try await opened.connectRSD()
         step("TCP to RSD at [\(parameters.serverAddress)]:\(parameters.serverRSDPort) connected")
-        let info = try await RSDClient.discover(on: rsdStream)
+        let rsdSession = try await RSDClient.connect(on: rsdStream)
+        let info = rsdSession.info
         step("RSD: \(info.services.count) services, device \(info.uuid?.uuidString ?? "unknown"), messaging protocol \(info.messagingProtocolVersion.map(String.init) ?? "?")")
         for service in info.services.sorted(by: { $0.name < $1.name }) {
             step("  \(service.name) port \(service.port)")
         }
-        step("listing done, tunnel stays up until Disconnect")
+        rsd = rsdSession
+        step("listing done, tunnel and RSD stay open until Disconnect")
     }
 
     private func closeEverything() {
+        if let rsd {
+            Task { await rsd.close() }
+        }
+        rsd = nil
         tunnel?.close()
         tunnel = nil
         tunnelSocket?.close()
@@ -201,6 +257,136 @@ final class PhoneLink {
         control?.close()
         control = nil
         isConnected = false
+        KeepAwake.shared.setOn(false)
+    }
+
+    // MARK: Tests
+
+    func test(_ test: Test) {
+        guard !isTesting, let rsd, let tunnel else { return }
+        isTesting = true
+        started = Date()
+        Task {
+            await KeepAwake.shared.whileRunning("phone link test") {
+                do {
+                    try await self.run(test, rsd: rsd, tunnel: tunnel)
+                } catch {
+                    self.step("failed: \(self.describe(error))")
+                }
+            }
+            self.isTesting = false
+        }
+    }
+
+    private func run(_ test: Test, rsd: RSDSession, tunnel: Tunnel) async throws {
+        let device = tunnel.parameters.serverAddress
+        let net = tunnel.net
+        let dial: DeviceDialer = { port in try await net.connect(to: device, port: port) }
+        let log: (String) -> Void = { line in Task { @MainActor in self.step("  \(line)") } }
+        switch test {
+        case .screenshot:
+            step("screenshot: connecting to \(ScreenCaptureService.serviceName)")
+            let connection = try await DeviceService.connect(named: ScreenCaptureService.serviceName, in: rsd.info, dial: dial, log: log)
+            defer { Task { await connection.close() } }
+            let shot = try await ScreenCaptureService(connection: connection).capture()
+            step("screenshot: \(shot.image.count) bytes, format \(shot.format ?? "unknown"), display \(shot.displayUniqueID ?? "primary")")
+            let folder = Self.documents.appendingPathComponent("link-shots")
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let file = folder.appendingPathComponent("\(Int(Date().timeIntervalSince1970 * 1000)).png")
+            try shot.image.write(to: file)
+            lastShot = UIImage(data: shot.image)
+            step("screenshot: saved \(file.lastPathComponent), \(lastShot.map { "\(Int($0.size.width))x\(Int($0.size.height)) at scale \($0.scale)" } ?? "not an image UIKit can read")")
+
+        case .tap(let stream):
+            try await countdown("tap\(stream ? " with stream" : "")")
+            step("tap: opening the touch session\(stream ? " with the screen stream" : "")")
+            let touch = try await TouchSession.open(session: rsd, tunnel: tunnel, device: device, withStream: stream, log: log)
+            step("tap: session open on \(touch.route.rawValue)")
+            do {
+                try await touch.tap(x: 0.5, y: 0.5)
+                step("tap: sent at the centre of the screen")
+                if let counts = await touch.streamCounts() { step("tap: stream \(counts)") }
+            } catch {
+                await touch.close()
+                throw error
+            }
+            await touch.close()
+            step("tap: session closed")
+
+        case .type:
+            try await countdown("type")
+            step("type: opening the touch session with the screen stream")
+            let touch = try await TouchSession.open(session: rsd, tunnel: tunnel, device: device, withStream: true, log: log)
+            do {
+                let untypeable = try await touch.type("hello")
+                step("type: sent \"hello\"\(untypeable.isEmpty ? "" : ", no key for \(untypeable)")")
+                if let counts = await touch.streamCounts() { step("type: stream \(counts)") }
+            } catch {
+                await touch.close()
+                throw error
+            }
+            await touch.close()
+            step("type: session closed")
+
+        case .home:
+            step("home: connecting to \(IndigoHIDService.serviceName)")
+            let connection = try await DeviceService.connect(named: IndigoHIDService.serviceName, in: rsd.info, dial: dial, log: log)
+            defer { Task { await connection.close() } }
+            try await IndigoHIDService(connection: connection).press(.home)
+            step("home: pressed")
+
+        case .accessibilityTree:
+            guard let service = rsd.info.service(AXRemoteService.serviceName) else {
+                throw CoreDeviceError.serviceNotListed(AXRemoteService.serviceName)
+            }
+            step("accessibility: opening \(service.name) on port \(service.port)")
+            let (ax, version) = try await AXTranslatorClient.open(service, dial: dial, log: log)
+            step("accessibility: device API version \(version.map { "\($0)" } ?? "none")")
+            do {
+                guard let root = try await ax.frontmostApplication() else {
+                    step("accessibility: no frontmost application element")
+                    await ax.close()
+                    return
+                }
+                let elements = try await ax.tree(from: root, maxElements: 200)
+                var text = ""
+                for element in elements {
+                    let line = Self.describe(element)
+                    text += line + "\n"
+                    Lab.log("link ax \(line)")
+                }
+                let file = Self.documents.appendingPathComponent("link-ax.txt")
+                try text.write(to: file, atomically: true, encoding: .utf8)
+                step("accessibility: \(elements.count) elements written to \(file.lastPathComponent)")
+                for line in text.split(separator: "\n").prefix(40) { say(String(line)) }
+            } catch {
+                await ax.close()
+                throw error
+            }
+            await ax.close()
+        }
+    }
+
+    private func countdown(_ name: String) async throws {
+        for second in stride(from: 5, to: 0, by: -1) {
+            step("\(name) in \(second)")
+            try await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+    }
+
+    private static var documents: URL {
+        FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+    }
+
+    private static func describe(_ element: AXTranslatorClient.Element) -> String {
+        let indent = String(repeating: "  ", count: element.depth)
+        let frame = element.frame.map {
+            $0.isNull ? "no frame" : String(format: "(%.0f,%.0f %.0fx%.0f)", $0.minX, $0.minY, $0.width, $0.height)
+        } ?? "-"
+        let words = [element.label, element.descriptionText, element.value, element.identifier.map { "#" + $0 }]
+            .compactMap { $0 }
+            .filter { !$0.isEmpty }
+        return "\(indent)role \(element.role.map(String.init) ?? "-")  \(frame)  \(words.joined(separator: " | "))"
     }
 
     private func step(_ message: String) {
