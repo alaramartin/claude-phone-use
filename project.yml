@@ -4,6 +4,9 @@ options:
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
+packages:
+  Link:
+    path: Link
 settings:
   base:
     SWIFT_VERSION: "5.0"
@@ -20,6 +23,8 @@ targets:
     dependencies:
       - target: PhoneUseChat
       - target: PhoneUseKeyboard
+      - package: Link
+        product: Link
     entitlements:
       path: App/PhoneUse.entitlements
       properties:

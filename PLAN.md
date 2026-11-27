@@ -266,6 +266,26 @@ Open:
 - The shortcut has to be built by hand on the phone, or exported from Shortcuts as a signed file.
 - None of this has run on the phone.
 
+### Phone link
+
+The app's route to the phone's own developer services, for capture without the flash and for step 4. The code is the `Link` package (pairing, TLS, the tunnel and a userspace TCP stack), linked into the app, and the app's screen for it is Phone link on the home screen.
+
+Measured on the phone:
+
+- From the app, every connection to lockdownd (port 62078) fails with EPERM, on loopback and on every one of the phone's own addresses.
+- From the app, Bonjour finds the phone's own `_remotepairing._tcp` service on lo0 and en0, and a TCP connection to it at the phone's Wi-Fi address, port 49152, opens in about 30 ms.
+- From the Mac over Wi-Fi, the remote pairing handshake answers with wire protocol 26 (minimum 8) and the device options `allowsPairSetup` false and `allowsIncomingTunnelConnections` true. So the phone won't pair over Wi-Fi, but it accepts tunnels from a host it is already paired with.
+
+The morning test:
+
+1. Plug the phone into the Mac, unlock it, and on the Mac run `swift run --package-path Link linktool pair-usb build/phone/phone-link.plist`. It prints what it will do and waits for `yes`. The phone shows Trust This Computer; tap Trust and enter the passcode. The record is saved to `build/phone/phone-link.plist`, and the command checks it with a pair-verify over USB.
+2. Install the app with `scripts/phone.sh install`, then copy the record into the app's Documents folder: `xcrun devicectl device copy to --device 5E70BD23-9E4E-5D3D-ADAC-127B6372721A --domain-type appDataContainer --domain-identifier dev.alara.phoneuse --source build/phone/phone-link.plist --destination Documents/phone-link.plist`.
+3. On the phone, open the app and tap Phone link. On opening, the screen moves the record into the keychain (readable only by the app, only on this device after the first unlock), reads it back and deletes the file. It should then say "Pair record: present" with the host and device identifiers.
+4. Tap Connect. It browses for the phone's own remote pairing service, then runs the handshake and a pair-verify with the record. After that it asks for a tunnel listener, opens TLS with the session key and the tunnel, starts the TCP stack and lists the services RSD offers inside the tunnel. Each line has the time since Connect and goes to `lab.log` with the prefix `link `. Disconnect closes everything.
+5. Copy the log back with `scripts/phone.sh log` and read the `link` lines in `build/phone/lab.log`.
+
+In the iPad simulator the screen shows "Pair record: missing" and Connect stops at once with "there is no pair record". A test record copied into the simulator app's Documents folder is imported into the app's own keychain group and the file is deleted.
+
 ## Layout
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`. It has three targets: the app, the Chat extension and the Keyboard extension.
