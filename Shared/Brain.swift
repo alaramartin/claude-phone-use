@@ -10,8 +10,11 @@ final class Brain: @unchecked Sendable {
         is given in the first message. Answer in at most three short sentences, plainly.
         Follow-up questions such as "what is that", "tell me more" or "why" are about the thing discussed \
         in the previous answer. Answer them about that thing.
-        When the screen text is enough, answer from it. When it is not, answer from general knowledge and \
-        say that this part is not on the screen. If you don't know, say so.
+        When the screen text is enough, answer from it. When a question needs facts that are not in the \
+        screen text, answer from general knowledge and add a few words saying that part is not from the \
+        screen. If you don't know, say so.
+        Greetings, thanks and small talk are not questions about the screen. Reply to them briefly and \
+        naturally, the way a friendly assistant would, and do not mention the screen.
         """
 
     /// The model with the guardrails for working on text the user supplies,
