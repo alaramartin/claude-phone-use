@@ -54,18 +54,21 @@ struct LabScreen: View {
                 }
             }
 
-            HStack(spacing: 8) {
-                Button("Menu items") { character.installMenuItems() }
-                Button("Stash") { character.setStashed(true) }
-                Button("Unstash") { character.setStashed(false) }
-                Button("Report") { character.reportCapabilities() }
-                Button("Clear") { character.setTransparent(true) }
-                Button("Tile") { character.setTransparent(false) }
-                Button("Say") { character.say("How about: \u{201C}Sounds good, see you at 7!\u{201D}") }
-                Button("Ask") { AskPrompt.shared.ask(about: .zero) }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    Button("Menu items") { character.installMenuItems() }
+                    Button("Stash") { character.setStashed(true) }
+                    Button("Unstash") { character.setStashed(false) }
+                    Button("Report") { character.reportCapabilities() }
+                    Button("Clear") { character.setTransparent(true) }
+                    Button("Tile") { character.setTransparent(false) }
+                    Button("Say") { character.say("How about: \u{201C}Sounds good, see you at 7!\u{201D}") }
+                    Button("Ask") { AskPrompt.shared.ask(about: .zero) }
+                    Button("Shrink") { character.shrink(ratio: 6) }
+                }
+                .buttonStyle(.bordered)
+                .font(.footnote)
             }
-            .buttonStyle(.bordered)
-            .font(.footnote)
 
             ScrollViewReader { proxy in
                 ScrollView {

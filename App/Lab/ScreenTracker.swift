@@ -100,6 +100,11 @@ final class ScreenTracker: ObservableObject {
             index -= 1
         }
         let release = path[slowest].center
+        let start = path[0].center
+        guard hypot(release.x - start.x, release.y - start.y) > 30 else {
+            Lab.log(String(format: "SETTLED (%.1f, %.1f)", Double(rest.center.x), Double(rest.center.y)))
+            return
+        }
         let kind = speeds[slowest] > 250 ? "FLICK" : "DROP"
         drop = kind == "DROP" ? release : nil
         if kind == "DROP", UIApplication.shared.applicationState != .active {

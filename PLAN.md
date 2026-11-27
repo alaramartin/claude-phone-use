@@ -44,14 +44,21 @@ Tried and failed:
 
 - Setting `_isInViewService` on the system proxy before the window starts. The window still uses a scene and still delivers no touches.
 
+Confirmed on the phone:
+
+- **Typing over another app works.** Dropping the character on the home screen raised the banner; holding it, typing "explain this please" and sending delivered the text to the app while it was in the background, and the scripted reply appeared in the floating window, which widened to 288x96 points.
+- **The system's middle button on the floating window calls the app.** With controls set to All, tapping the window shows the system's buttons, and the middle one calls `setPlaying` while the window stays open. The app treats that call as a tap on the character and raises the prompt. The skip buttons made no call.
+- **The window comes back smaller after being a pill.** A square window that was 124 points returned at 96 points after a 3:1 pill, so the frame shape steers the window's size. The lab's Shrink button feeds a 6:1 frame for a second to see how small the square gets.
+- System-driven moves (the window sliding when the app closes, or reshaping) looked like drops. A drop now counts only when the release point is more than 30 points from where the path began.
+
 Not yet answered:
 
-- Whether the system's own buttons on the floating window (shown with controls set to All: play/stop, skip back, skip forward) call the app when tapped on the phone. Another project's floating bubble takes taps this way and stays open (https://github.com/araa47/chirp/pull/371). The buttons appear in the simulator, but taps sent there were too slow to land while they were showing.
-- A pill at the drop point itself. The window returns to a corner, so today the pill opens there.
+- A pill at the drop point itself. The window returns to a corner, so the pill opens there.
+- How small the square window can get, and whether one tap can reach the app without the system's buttons showing first.
 
 Next, in order:
 
-1. On the phone: drop the character, hold the banner, type, send, and read the log for the question and the reply. Tap the system buttons with controls set to All and read the log for `setPlaying` and `skip`.
+1. On the phone: Shrink, and a tap through the system's button, then read the log.
 2. Save the frame at the drop and crop it around the drop point (the app and the extension share a container).
 3. Remove the dark backing so only the character shows.
 4. Check `DROP` points against known targets.

@@ -151,6 +151,16 @@ final class FloatingCharacter: NSObject, ObservableObject {
         }
     }
 
+    /// Feeds a very wide frame for a moment and then a square one, to see how
+    /// small a square the system settles on.
+    func shrink(ratio: Int) {
+        Lab.log("shrink through \(ratio):1")
+        setFrameWidth(side * ratio)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            self.setFrameWidth(self.side)
+        }
+    }
+
     private func setFrameWidth(_ width: Int) {
         renderQueue.async {
             guard self.frameWidth != width else { return }
@@ -320,6 +330,10 @@ extension FloatingCharacter: AVPictureInPictureControllerDelegate {
 extension FloatingCharacter: AVPictureInPictureSampleBufferPlaybackDelegate {
     func pictureInPictureController(_ controller: AVPictureInPictureController, setPlaying playing: Bool) {
         Lab.log("delegate setPlaying \(playing)")
+        DispatchQueue.main.async {
+            Lab.log("TAP on the floating window's button")
+            AskPrompt.shared.ask(about: ScreenTracker.shared.center ?? .zero)
+        }
     }
 
     func pictureInPictureControllerTimeRangeForPlayback(_ controller: AVPictureInPictureController) -> CMTimeRange {
