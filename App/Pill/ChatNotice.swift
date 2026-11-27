@@ -2,7 +2,8 @@ import UIKit
 import UserNotifications
 
 /// Raises the chat overlay: a notification whose expanded form is the chat
-/// view, and the local server that answers what is typed into it.
+/// view, which answers questions on its own. A local server hears what was
+/// asked and answered there while the app is running.
 final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
     static let shared = ChatNotice()
 
@@ -23,10 +24,8 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
         }
         let server = ChatLink.Server { question, answer in
             DispatchQueue.main.async {
-                let reply = ScriptedReplies.reply(to: question)
-                Lab.log("chat: asked \u{201C}\(question)\u{201D}, reply: \(reply)")
+                Lab.log("chat: asked \u{201C}\(question)\u{201D}, reply: \(answer)")
                 Task { @MainActor in WindowPill.shared.close() }
-                answer(reply)
             }
         }
         do {
@@ -45,14 +44,16 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// Shows the banner that expands into the chat.
-    func show() {
+    /// Shows the banner that expands into the chat. A screenshot goes with
+    /// it as an attachment, for the chat to answer questions about. iOS moves
+    /// an attachment's file, so the banner gets a copy.
+    func show(screenshot: URL? = nil) {
         let content = UNMutableNotificationContent()
         content.title = "Claude"
         content.body = "Ask about this"
         content.categoryIdentifier = Self.category
-        if let mark = Self.markAttachment() {
-            content.attachments = [mark]
+        if let screenshot, let attachment = Self.attachment(copying: screenshot) {
+            content.attachments = [attachment]
         }
         let request = UNNotificationRequest(identifier: "phoneuse.chat.current", content: content, trigger: nil)
         let center = UNUserNotificationCenter.current()
@@ -85,25 +86,14 @@ final class ChatNotice: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(request)
     }
 
-    /// A picture of the character for the banner's thumbnail. It also marks
-    /// the banner as this app's, so that whatever opens the banner for the
-    /// user can look for it first and leave every other banner alone.
-    private static func markAttachment() -> UNNotificationAttachment? {
-        let side = 120
-        guard
-            let context = CGContext(
-                data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0,
-                space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
-        else { return nil }
-        Mascot.draw(in: context, side: side, time: 0.5, tile: true, steady: true)
-        guard let image = context.makeImage(), let data = UIImage(cgImage: image).pngData() else { return nil }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("chat-mark-\(UUID().uuidString).png")
+    private static func attachment(copying file: URL) -> UNNotificationAttachment? {
+        let copy = FileManager.default.temporaryDirectory.appendingPathComponent("chat-screen-\(UUID().uuidString).png")
         do {
-            try data.write(to: url)
-            return try UNNotificationAttachment(identifier: "mark", url: url)
+            try FileManager.default.copyItem(at: file, to: copy)
+            return try UNNotificationAttachment(
+                identifier: "screen", url: copy, options: [UNNotificationAttachmentOptionsThumbnailHiddenKey: true])
         } catch {
-            Lab.log("chat: mark not attached: \(error.localizedDescription)")
+            Lab.log("chat: screenshot not attached: \(error.localizedDescription)")
             return nil
         }
     }

@@ -1,65 +1,38 @@
 import Foundation
 import Network
 
-/// Carries a typed question from the chat overlay to the app and the reply
-/// back, over a local connection.
+/// Tells the app what was asked in the chat overlay and what the answer
+/// was, over a local connection, so the app can keep its log and react.
 enum ChatLink {
     static let port: UInt16 = 47612
     /// The overlay says 1 here when it appears and 0 when it goes away.
     static let stateChannel = "dev.alara.phoneuse.chat.state"
+    /// Separates the question from the answer in a message.
+    static let separator: Character = "\u{1F}"
 
-    /// The overlay's side: sends a question and waits for the reply. Tries
-    /// again for a few seconds if the app can't be reached at once.
-    static func ask(_ question: String, completion: @escaping (String?) -> Void) {
-        let deadline = Date().addingTimeInterval(8)
-        attempt(question, deadline: deadline) { reply in
-            DispatchQueue.main.async { completion(reply) }
-        }
-    }
-
-    private static func attempt(_ question: String, deadline: Date, completion: @escaping (String?) -> Void) {
+    /// The overlay's side: one try, and nothing happens if the app isn't
+    /// running.
+    static func tell(question: String, answer: String) {
         let connection = NWConnection(host: .ipv4(.loopback), port: NWEndpoint.Port(rawValue: port)!, using: .tcp)
-        let queue = DispatchQueue(label: "phoneuse.chat.ask")
-        var finished = false
-        let finish: (String?) -> Void = { reply in
-            guard !finished else { return }
-            finished = true
-            connection.cancel()
-            if reply == nil, Date() < deadline {
-                queue.asyncAfter(deadline: .now() + 0.4) { attempt(question, deadline: deadline, completion: completion) }
-            } else {
-                completion(reply)
-            }
-        }
+        let queue = DispatchQueue(label: "phoneuse.chat.tell")
         connection.stateUpdateHandler = { state in
-            if case .failed = state { finish(nil) }
+            if case .failed = state { connection.cancel() }
         }
         connection.start(queue: queue)
-        connection.send(content: Data(question.utf8), contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { error in
-            if error != nil { finish(nil) }
+        let message = question + String(separator) + answer
+        connection.send(content: Data(message.utf8), contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
+            connection.cancel()
         })
-        var collected = Data()
-        func read() {
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 16) { data, _, complete, error in
-                if let data { collected.append(data) }
-                if complete || error != nil {
-                    finish(collected.isEmpty ? nil : String(data: collected, encoding: .utf8))
-                } else {
-                    read()
-                }
-            }
-        }
-        read()
-        queue.asyncAfter(deadline: .now() + 3) { finish(nil) }
+        queue.asyncAfter(deadline: .now() + 2) { connection.cancel() }
     }
 
-    /// The app's side: answers each question with the handler's reply.
+    /// The app's side: hands each question and answer to the handler.
     final class Server {
         private var listener: NWListener?
         private let queue = DispatchQueue(label: "phoneuse.chat.serve")
-        private let handler: (String, @escaping (String) -> Void) -> Void
+        private let handler: (String, String) -> Void
 
-        init(handler: @escaping (String, @escaping (String) -> Void) -> Void) {
+        init(handler: @escaping (String, String) -> Void) {
             self.handler = handler
         }
 
@@ -85,12 +58,10 @@ enum ChatLink {
                     self?.read(connection, collected: collected)
                     return
                 }
-                let question = String(data: collected, encoding: .utf8) ?? ""
-                self?.handler(question) { reply in
-                    connection.send(content: Data(reply.utf8), contentContext: .finalMessage, isComplete: true, completion: .contentProcessed { _ in
-                        connection.cancel()
-                    })
-                }
+                connection.cancel()
+                let message = String(data: collected, encoding: .utf8) ?? ""
+                let parts = message.split(separator: ChatLink.separator, maxSplits: 1, omittingEmptySubsequences: false)
+                self?.handler(String(parts.first ?? ""), parts.count > 1 ? String(parts[1]) : "")
             }
         }
     }

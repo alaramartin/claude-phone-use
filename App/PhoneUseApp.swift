@@ -14,7 +14,7 @@ struct PhoneUseApp: App {
         ChatNotice.shared.start()
         ChatNotice.shared.requestAccess()
         AskHook.log = { Lab.log($0) }
-        AskHook.showChat = { ChatNotice.shared.show() }
+        AskHook.showChat = { ChatNotice.shared.show(screenshot: $0) }
         FloatingCharacter.shared.arm()
         Task { @MainActor in CharacterSwitch.shared.start() }
     }
