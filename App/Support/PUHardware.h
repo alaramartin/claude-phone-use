@@ -21,4 +21,12 @@ BOOL PUSendInteger(id receiver, NSString *selectorName, NSInteger argument);
 /// Result of a no-argument BOOL getter, NO when the receiver doesn't respond.
 BOOL PUReadBool(id receiver, NSString *selectorName);
 
+/// Asks the system to give keyboard focus to a scene of this app, so that a
+/// text field in one of its windows gets the keyboard. `done` receives a
+/// description of the system's answer.
+void PURequestKeyboardFocus(UIScene *scene, void (^done)(NSString *answer));
+
+/// Gives up keyboard focus for a scene of this app.
+void PURemoveKeyboardFocus(UIScene *scene);
+
 NS_ASSUME_NONNULL_END

@@ -1,9 +1,9 @@
 import UIKit
 
 /// The pill: the floating window widened beside the character. It opens when
-/// the character is tapped or dropped, listens for a question, shows the
-/// words as they are spoken and then the reply, and folds back into the
-/// character.
+/// the character is dropped, with a text field that asks for the keyboard and
+/// a microphone listening at the same time. Spoken words appear in the field.
+/// The reply replaces it, and the pill folds back into the character.
 @MainActor
 final class WindowPill {
     static let shared = WindowPill()
@@ -35,6 +35,17 @@ final class WindowPill {
         phase = .listening
         let place = point.map { "(\(Int($0.x)), \(Int($0.y)))" } ?? "unknown"
         Lab.log("pill: opened by \(reason) at \(place)")
+        FloatingCharacter.shared.onPillInput(
+            typing: { [weak self] in
+                // Typing takes over from the microphone.
+                guard let self, self.phase == .listening else { return }
+                Lab.log("pill: typing")
+                Listener.shared.stop(deliver: false)
+            },
+            submit: { [weak self] text in
+                Listener.shared.stop(deliver: false)
+                self?.answer(text)
+            })
         FloatingCharacter.shared.showPill(.listening(""))
         Listener.shared.start(
             words: { [weak self] words in

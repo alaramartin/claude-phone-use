@@ -12,6 +12,10 @@ final class FloatingContentView: UIView {
     let character = CharacterView(frame: .zero)
     private let label = UILabel()
     private let dots = UILabel()
+    let field = UITextField()
+
+    /// Called with the text when return is pressed in the field.
+    var onSubmit: ((String) -> Void)?
 
     var pill: PillText? {
         didSet { render() }
@@ -33,9 +37,60 @@ final class FloatingContentView: UIView {
         dots.isHidden = true
         addSubview(dots)
 
+        field.font = .systemFont(ofSize: 15, weight: .medium)
+        field.textColor = UIColor(red: 0.16, green: 0.15, blue: 0.14, alpha: 1)
+        field.tintColor = UIColor(cgColor: Mascot.bodyColor)
+        field.placeholder = "Ask about this"
+        field.returnKeyType = .send
+        field.autocorrectionType = .no
+        field.isHidden = true
+        field.delegate = self
+        field.addTarget(self, action: #selector(fieldChanged), for: .editingChanged)
+        addSubview(field)
+
         character.showsTile = false
         character.isSteady = true
         addSubview(character)
+    }
+
+    /// Whether the field's text came from the keyboard, in which case
+    /// spoken words no longer replace it.
+    private var typedByHand = false
+
+    /// Called the first time a key is typed into the field.
+    var onTyping: (() -> Void)?
+
+    @objc private func fieldChanged() {
+        Lab.log("field text: \u{201C}\(field.text ?? "")\u{201D}")
+        if !typedByHand {
+            typedByHand = true
+            dots.text = "TYPE YOUR QUESTION"
+            onTyping?()
+        }
+    }
+
+    /// Shows the text field and asks for the keyboard.
+    func beginTyping() {
+        field.text = ""
+        typedByHand = false
+        field.isHidden = false
+        setNeedsLayout()
+        layoutIfNeeded()
+        window?.makeKey()
+        if let scene = window?.windowScene {
+            PURequestKeyboardFocus(scene) { answer in
+                Lab.log("typing: keyboard focus \(answer)")
+            }
+        }
+        let focused = field.becomeFirstResponder()
+        Lab.log("typing: first responder=\(focused) key window=\(window?.isKeyWindow ?? false) can=\(field.canBecomeFirstResponder)")
+    }
+
+    func endTyping() {
+        guard !field.isHidden else { return }
+        field.resignFirstResponder()
+        if let scene = window?.windowScene { PURemoveKeyboardFocus(scene) }
+        field.isHidden = true
     }
 
     required init?(coder: NSCoder) {
@@ -48,14 +103,15 @@ final class FloatingContentView: UIView {
         case nil:
             label.isHidden = true
             dots.isHidden = true
+            endTyping()
         case .listening(let words):
-            label.isHidden = false
+            label.isHidden = true
             dots.isHidden = false
-            dots.text = "LISTENING"
-            label.font = .systemFont(ofSize: 15, weight: .medium)
-            label.text = words.isEmpty ? "Ask me about this" : words
-            label.textColor = words.isEmpty ? ink.withAlphaComponent(0.4) : ink
+            dots.text = "LISTENING, OR TYPE"
+            if field.isHidden { beginTyping() }
+            if !typedByHand { field.text = words }
         case .reply(let text):
+            endTyping()
             label.isHidden = false
             dots.isHidden = true
             label.font = .systemFont(ofSize: 14, weight: .medium)
@@ -77,5 +133,22 @@ final class FloatingContentView: UIView {
         dots.frame = CGRect(x: 16, y: 10, width: textWidth, height: 14)
         let top: CGFloat = showsDots ? 26 : 10
         label.frame = CGRect(x: 16, y: top, width: textWidth, height: bounds.height - top - 10)
+        field.frame = CGRect(x: 16, y: top, width: textWidth, height: bounds.height - top - 10)
+    }
+}
+
+extension FloatingContentView: UITextFieldDelegate {
+    func textFieldShouldReturn(_ textField: UITextField) -> Bool {
+        Lab.log("field return: \u{201C}\(textField.text ?? "")\u{201D}")
+        onSubmit?(textField.text ?? "")
+        return false
+    }
+
+    func textFieldDidBeginEditing(_ textField: UITextField) {
+        Lab.log("field began editing")
+    }
+
+    func textFieldDidEndEditing(_ textField: UITextField) {
+        Lab.log("field ended editing")
     }
 }

@@ -216,6 +216,12 @@ final class FloatingCharacter: NSObject, ObservableObject {
         setFrameWidth(text == nil ? side : side * 3)
     }
 
+    /// The pill's text field handlers: the first key typed, and return.
+    func onPillInput(typing: @escaping () -> Void, submit: @escaping (String) -> Void) {
+        content?.onTyping = typing
+        content?.onSubmit = submit
+    }
+
     /// Takes the system's dimming and buttons off the floating window by
     /// switching its controls off for a moment.
     func clearSystemControls() {

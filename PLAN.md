@@ -114,6 +114,17 @@ Run on the phone, 2026-11-26:
 
 Not yet run on the phone: the drop fix.
 
+Alara's requirement, restated 2026-11-26: a tap must not open the app. The chat has to open as an overlay on the app she is in, with typing.
+
+**Keyboard for the floating window.** The keyboard is the system's own window and takes its own touches, so typing into the pill does not need touches on the floating window. It needs the system to send the keyboard to the floating window's scene.
+
+- A `UITextField` added to the floating window becomes first responder there and the window becomes key, while another app is in front (`FloatingContentView.beginTyping`).
+- That alone brings no keyboard and no keys in the simulator. UIKit asks the system for keyboard focus when the user touches a window, which never happens here.
+- `SBSKeyboardFocusService` in SpringBoardServices has `requestKeyboardFocusForSceneIdentity:processID:completion:`. The app calls it for the floating window's scene (`PURequestKeyboardFocus`). It answers the same way for the floating window's scene as for the app's main scene on screen. In the simulator still no keyboard and no keys. The simulator routes keys from the Mac's keyboard, so the phone is the test.
+- The pill opens with the field focused and the request made, and listens at the same time. Spoken words fill the field; the first typed key stops the microphone; return sends.
+
+Not yet run on the phone: whether the keyboard comes up.
+
 Open, in Alara's order of priority:
 
 1. Opening the pill with one tap without leaving the app underneath, at the window's smallest size. With no system buttons a tap brings the app on screen; with them the window grows and the buttons show.

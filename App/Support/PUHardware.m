@@ -2,6 +2,7 @@
 
 #import <UIKit/UIKit.h>
 #import <dlfcn.h>
+#import <unistd.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
 
@@ -134,5 +135,63 @@ BOOL PUReadBool(id receiver, NSString *selectorName) {
         return ((BOOL (*)(id, SEL))objc_msgSend)(receiver, selector);
     } @catch (NSException *exception) {
         return NO;
+    }
+}
+
+#pragma mark - Keyboard focus
+
+static id PUKeyboardFocusService(void) {
+    static id service;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        dlopen("/System/Library/PrivateFrameworks/SpringBoardServices.framework/SpringBoardServices", RTLD_NOW);
+        service = [[NSClassFromString(@"SBSKeyboardFocusService") alloc] init];
+    });
+    return service;
+}
+
+static id PUSceneIdentity(UIScene *scene) {
+    @try {
+        id systemScene = [scene valueForKey:@"_FBSScene"];
+        return [systemScene valueForKey:@"identityToken"];
+    } @catch (NSException *exception) {
+        return nil;
+    }
+}
+
+void PURequestKeyboardFocus(UIScene *scene, void (^done)(NSString *answer)) {
+    id service = PUKeyboardFocusService();
+    id identity = PUSceneIdentity(scene);
+    SEL selector = NSSelectorFromString(@"requestKeyboardFocusForSceneIdentity:processID:completion:");
+    if (!service || !identity || ![service respondsToSelector:selector]) {
+        done([NSString stringWithFormat:@"unavailable (service=%@ identity=%@)", service, identity]);
+        return;
+    }
+    @try {
+        ((void (*)(id, SEL, id, int, id))objc_msgSend)(service, selector, identity, getpid(), ^(void *first, void *second) {
+            NSString *detail = @"";
+            if ((uintptr_t)second > 0x100000) {
+                @try {
+                    detail = [(__bridge id)second description];
+                } @catch (NSException *exception) {
+                }
+            }
+            done([NSString stringWithFormat:@"answered (%p, %p) %@", first, second, detail]);
+        });
+    } @catch (NSException *exception) {
+        done([NSString stringWithFormat:@"raised %@", exception.reason]);
+    }
+}
+
+void PURemoveKeyboardFocus(UIScene *scene) {
+    id service = PUKeyboardFocusService();
+    id identity = PUSceneIdentity(scene);
+    SEL selector = NSSelectorFromString(@"removeKeyboardFocusFromSceneIdentity:processID:");
+    if (!service || !identity || ![service respondsToSelector:selector]) {
+        return;
+    }
+    @try {
+        ((void (*)(id, SEL, id, int))objc_msgSend)(service, selector, identity, getpid());
+    } @catch (NSException *exception) {
     }
 }
