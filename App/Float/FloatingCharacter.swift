@@ -89,7 +89,20 @@ final class FloatingCharacter: NSObject, ObservableObject {
             }
             startWaiters.append(finish)
             Lab.log("float requested by the switch, possible=\(controller.isPictureInPicturePossible)")
-            controller.startPictureInPicture()
+            let selector = NSSelectorFromString("startPictureInPicture")
+            if UIApplication.shared.applicationState != .active, let proxy = self.proxy as? NSObject, proxy.responds(to: selector) {
+                Lab.log("switch: asking the system's window manager directly")
+                let raised = !PUTry { proxy.perform(selector) }
+                if raised { Lab.log("switch: direct start raised") }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                    guard !finished else { return }
+                    let active = PUReadBool(proxy, "isPictureInPictureActive")
+                    Lab.log("switch: direct start active=\(active)")
+                    if active { finish(true) } else { controller.startPictureInPicture() }
+                }
+            } else {
+                controller.startPictureInPicture()
+            }
             DispatchQueue.main.asyncAfter(deadline: .now() + timeout) {
                 if !finished { Lab.log("switch: no answer from the system after \(timeout) s") }
                 finish(controller.isPictureInPictureActive)
@@ -114,6 +127,19 @@ final class FloatingCharacter: NSObject, ObservableObject {
     func land() {
         Lab.log("land requested")
         controller?.stopPictureInPicture()
+    }
+
+    /// Closes the floating window without bringing the app on screen. Works
+    /// while another app is in front.
+    func dismiss() {
+        guard let proxy else {
+            Lab.log("dismiss: no window manager, using the controller")
+            controller?.stopPictureInPicture()
+            return
+        }
+        let sent = PUSendBool(proxy, "stopPictureInPictureAndRestoreUserInterface:", false)
+        Lab.log("dismiss requested, sent=\(sent)")
+        if !sent { controller?.stopPictureInPicture() }
     }
 
     private func applyControlsStyle() {

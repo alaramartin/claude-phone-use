@@ -24,7 +24,7 @@ final class CharacterSwitch {
     private func turn(_ on: Bool) async -> Bool {
         let character = FloatingCharacter.shared
         guard on else {
-            character.land()
+            character.dismiss()
             off.send(UInt64(Date().timeIntervalSince1970))
             publish(false)
             return true

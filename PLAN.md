@@ -68,9 +68,21 @@ Not yet answered:
 - Whether one tap can reach the app without the system's buttons showing first.
 - Whether the app can set the window's size itself.
 
+## Where step 3 stands
+
+`Controls` is a control extension with one Control Center toggle named Claude. Its icon is the character as a system symbol (`Controls/Assets.xcassets/character.symbolset`, glyphs in three sizes; a symbol with one size showed blank in Control Center). The toggle runs `ToggleCharacterIntent`, which the system runs inside the app's process.
+
+- **On.** `AVPictureInPictureController.startPictureInPicture()` refuses unless the app's scene is in front ("The UIScene for the content source has an activation state other than UISceneActivationStateForegroundActive"). That check is on the app's side. Calling `startPictureInPicture` on the system proxy (`PGPictureInPictureProxy`) starts the window anyway. In the simulator this worked with the app inactive behind Control Center. If it does not start within 1.2 seconds, the intent brings the app on screen and starts it there.
+- **Off.** `stopPictureInPicture()` did nothing on the phone while another app was in front. `stopPictureInPictureAndRestoreUserInterface:` with NO on the proxy closes the window and leaves the user where they are; confirmed in the simulator. Off also tells the broadcast extension to end the broadcast.
+- The toggle's state lives on a system notification channel (`dev.alara.phoneuse.on`), which the control reads, and the app reloads the control when the window starts or stops.
+- The screen broadcast cannot be started by the switch. iOS starts one only from its own sheet.
+- A newly installed control took a few minutes to show up in the phone's control gallery.
+
+Not yet run on the phone: on and off from another app with the proxy calls.
+
 Next, in order:
 
-1. Step 3, the Control Center switch.
+1. On the phone: flip the control from another app, on and off.
 2. Remove the dark backing so only the character shows.
 3. Hand the `under` picture to the model in step 5.
 
@@ -81,5 +93,6 @@ Next, in order:
 - `App/Pill` has the text prompt and what the app draws inside the floating window.
 - `App/Lab` records what the phone exposes about the floating window and writes it to `Documents/lab.log` in the app's container. It also follows the character's position from the screen broadcast.
 - `Broadcast` is the screen broadcast extension. It finds the character in each frame of the display and keeps the picture of what is under the floating window.
-- `Shared` is the channel the extension and the app talk over.
+- `Controls` is the Control Center toggle.
+- `Shared` is what the app and its extensions have in common: the channels they talk over and the toggle's action.
 - `scripts/phone.sh` builds, installs and launches on the iPhone and copies the lab log back.
