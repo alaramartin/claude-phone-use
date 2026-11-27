@@ -31,6 +31,10 @@ enum LabRemote {
             switch value {
             case 10, 11, 12: FloatingCharacter.shared.controlsStyle = Int(value) - 10
             case 20: FloatingCharacter.shared.clearSystemControls()
+            case 60: CallWindowLab.shared.start(side: 80, clear: true)
+            case 61: CallWindowLab.shared.start(side: 80, clear: false)
+            case 62: CallWindowLab.shared.report()
+            case 63: CallWindowLab.shared.stop()
             case 50: ChatNotice.shared.show()
             case 51: ChatNotice.shared.showOther()
             case 41:

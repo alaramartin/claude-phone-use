@@ -195,6 +195,28 @@ Next, in order:
 3. Touch input from the phone itself (loopback VPN and a pairing record), so none of this needs the Mac, and with frames from the phone's own screen the look takes milliseconds.
 4. A tap on the character that stays in place.
 
+## Status on 2026-11-26, end of day
+
+| Step | Status |
+|---|---|
+| 1. Floating character and drop detection | Works on the phone, with limits. The window is 124 points at its smallest and has an opaque tile. Drops are found only while the screen is shared, and in the last run two of three drags were not registered. |
+| 2. Pill and scripted replies | Not accepted. A chat with typing exists as an expanded notification, and a voice pill exists inside the window. The chat opens by itself only with the Mac helper attached, 2 to 6 seconds after the drop. Alara's verdict: slow and not good UI. |
+| 3. Control Center switch | Done. On and off from Control Center without opening the app, confirmed on the phone. Screen sharing still needs its own start. |
+| 4. Hands | Started. From the Mac over the cable: taps, holds, pinches, typing, screenshots and the accessibility tree all work on the phone. Nothing runs on the phone itself yet. |
+| 5. Brain | Not started. Replies are scripted. |
+
+Requirements not met:
+
+- One tap on the character that opens the chat without leaving the app underneath.
+- A window smaller than 124 points, with no background.
+- The chat as part of the character's overlay, opening at once.
+- Knowing what is under the character without screen sharing.
+
+Tried on 2026-11-26 for size and background:
+
+- **The video-call kind of floating window** (`AVPictureInPictureVideoCallViewController`, `App/Lab/CallWindowLab.swift`, simulator). It takes the same route through the system as the video kind: no hosted window, no touches reach the app's view, the same size, and with a clear view the system draws its own dark backing behind the character.
+- **Micro size.** The system has a much smaller window, but it is a second window tethered to another one (`+[PGPictureInPictureRemoteObject tetherRemoteObject:toRemoteObject:mode:]`), as FaceTime's tile is to a film during SharePlay. The app's side allows it only when `-[PGPictureInPictureProxy _isInCallService]` is true, which compares the app's bundle identifier with a fixed string, and `playbackState.supportsMicroPIP` is set. Both are in the app's own process and can be changed there. The system's side then decides with `canTetherRemoteObjectAsMicroPIP:`. Not yet tried.
+
 ## Layout
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`.
