@@ -108,7 +108,11 @@ public enum PairingCommands {
         }
         let givenRSD = arguments.count == 2 ? arguments[1] : nil
         let output = URL(fileURLWithPath: arguments[0])
+        #if os(macOS)
         let hostName = (Host.current().localizedName ?? "Mac") + " Link"
+        #else
+        let hostName = ProcessInfo.processInfo.hostName + " Link"
+        #endif
         say("""
             pair-usb will:
               1. \(givenRSD.map { "Use RSD at [\($0)]:\(RSDClient.port)" } ?? "Browse Bonjour for \(Bonjour.remoteServiceDiscovery) on the USB link") (the phone must be plugged in and unlocked).
@@ -130,11 +134,11 @@ public enum PairingCommands {
             return
         }
         do {
-            let rsd: RSDSession
+            let rsd: USBPairing.RSDLink
             let host: String
             if let givenRSD {
                 let stream = try await SocketStream.connect(host: givenRSD, port: RSDClient.port)
-                rsd = try await RSDClient.connect(on: stream)
+                rsd = try await USBPairing.openRSD(on: stream)
                 host = givenRSD
             } else {
                 let found = await USBPairing.findRSD()
