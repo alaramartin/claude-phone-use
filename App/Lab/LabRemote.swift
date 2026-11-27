@@ -37,7 +37,6 @@ enum LabRemote {
             case 73: MicroLab.claim(contentType: 3)
             case 74: MicroLab.start()
             case 75: MicroLab.sweep()
-            case 76: BundleSpoof.pretendToBeFaceTime(); MicroLab.report()
             case 60: CallWindowLab.shared.start(side: 80, clear: true)
             case 61: CallWindowLab.shared.start(side: 80, clear: false)
             case 62: CallWindowLab.shared.report()
