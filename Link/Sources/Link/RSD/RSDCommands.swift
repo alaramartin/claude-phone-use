@@ -1,10 +1,12 @@
 import Foundation
 
-/// linktool commands for RemoteServiceDiscovery and the services it lists.
+/// linktool commands for RemoteServiceDiscovery, and through `ServiceCommands` the services it lists.
 public enum RSDCommands {
     public static func register() {
+        setvbuf(stdout, nil, _IOLBF, 0)
         Tool.commands["rsd"] = rsd
         Tool.commands["rsd-trace"] = { await rsd($0, trace: true) }
+        ServiceCommands.register()
     }
 
     static func usage(_ text: String) {

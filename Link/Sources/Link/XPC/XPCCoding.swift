@@ -132,6 +132,11 @@ struct XPCReader {
         return bytes[offset..<offset + count]
     }
 
+    mutating func u16() throws -> UInt16 {
+        let b = try take(2)
+        return b.reversed().reduce(0) { $0 << 8 | UInt16($1) }
+    }
+
     mutating func u32() throws -> UInt32 {
         let b = try take(4)
         return b.reversed().reduce(0) { $0 << 8 | UInt32($1) }

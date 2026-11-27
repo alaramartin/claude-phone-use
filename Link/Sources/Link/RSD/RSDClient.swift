@@ -69,25 +69,51 @@ public enum RSDClient {
         ]
     }
 
-    /// Connects RemoteXPC on `stream`, sends the handshake and returns the device's peer info.
-    /// The connection is closed afterwards.
-    public static func discover(on stream: ByteStream, hostUUID: UUID = UUID(), timeout: Double = 10,
-                                log: ((String) -> Void)? = nil) async throws -> RSDPeerInfo {
+    /// Connects RemoteXPC on `stream` and reads the device's peer info, which it sends unprompted.
+    /// The ports the device lists accept connections only while this connection stays open.
+    /// With `sendHandshake`, the host announces itself first; an iPhone on iOS 27 answers that
+    /// with its peer info and then resets the whole connection, closing the listed ports.
+    public static func connect(on stream: ByteStream, hostUUID: UUID = UUID(), sendHandshake: Bool = false, timeout: Double = 10,
+                               log: ((String) -> Void)? = nil) async throws -> RSDSession {
         let connection = RemoteXPCConnection(stream: stream)
         if let log { await connection.setLog(log) }
         do {
             try await connection.connect()
-            try await connection.send(handshake(hostUUID: hostUUID), wantingReply: false)
+            if sendHandshake {
+                try await connection.send(handshake(hostUUID: hostUUID), wantingReply: false)
+            }
             var reply = try await connection.receiveDictionary(timeout: timeout)
             while reply["Services"] == nil {
                 log?("skipping a message without Services: \(reply.keys)")
                 reply = try await connection.receiveDictionary(timeout: timeout)
             }
-            await connection.close()
-            return RSDPeerInfo(reply)
+            return RSDSession(info: RSDPeerInfo(reply), connection: connection)
         } catch {
             await connection.close()
             throw error
         }
+    }
+
+    /// Reads the peer info and closes the connection.
+    public static func discover(on stream: ByteStream, hostUUID: UUID = UUID(), sendHandshake: Bool = false, timeout: Double = 10,
+                                log: ((String) -> Void)? = nil) async throws -> RSDPeerInfo {
+        let session = try await connect(on: stream, hostUUID: hostUUID, sendHandshake: sendHandshake, timeout: timeout, log: log)
+        await session.close()
+        return session.info
+    }
+}
+
+/// An open RSD connection and what the device listed on it.
+public final class RSDSession {
+    public let info: RSDPeerInfo
+    public let connection: RemoteXPCConnection
+
+    init(info: RSDPeerInfo, connection: RemoteXPCConnection) {
+        self.info = info
+        self.connection = connection
+    }
+
+    public func close() async {
+        await connection.close()
     }
 }

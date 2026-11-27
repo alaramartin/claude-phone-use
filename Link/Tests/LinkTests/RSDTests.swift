@@ -82,7 +82,7 @@ final class FakeDevice {
         let (client, server) = PipeEnd.pair()
         let device = FakeDevice(server)
 
-        let discovery = Task { try await RSDClient.discover(on: client, hostUUID: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!, timeout: 5) }
+        let discovery = Task { try await RSDClient.discover(on: client, hostUUID: UUID(uuidString: "AAAAAAAA-BBBB-CCCC-DDDD-EEEEEEEEEEEE")!, sendHandshake: true, timeout: 5) }
         try await device.accept()
 
         let opening = try await device.messages(4)
@@ -110,6 +110,21 @@ final class FakeDevice {
         #expect(info.services(withFeature: "com.apple.coredevice.feature.launchapplication").map(\.name) == ["com.apple.coredevice.appservice"])
         #expect(!info.service("com.apple.mobile.lockdown.remote.trusted")!.usesRemoteXPC)
         #expect(RSDCommands.render(info).contains("com.apple.coredevice.appservice  port 60105  remotexpc  v1"))
+    }
+
+    @Test func peerInfoWithoutHostHandshake() async throws {
+        let (client, server) = PipeEnd.pair()
+        let device = FakeDevice(server)
+        let session = Task { try await RSDClient.connect(on: client, timeout: 5) }
+        try await device.accept()
+        let opening = try await device.messages(3)
+        #expect(opening.map(\.0) == [1, 1, 3])
+        try await device.send(XPCMessage(flags: [.alwaysSet, .dataPresent], messageID: 2, body: .dictionary(Self.peerInfo)), on: 1)
+        try await server.write(HTTP2Frame(.rstStream, streamID: 1, payload: hex("00000005")).encoded())
+        let rsd = try await session.value
+        #expect(rsd.info.services.count == 2)
+        await #expect(throws: HTTP2Error.self) { _ = try await rsd.connection.receive() }
+        await rsd.close()
     }
 
     @Test func receiveTimesOutWithoutKillingConnection() async throws {
