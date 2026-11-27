@@ -25,10 +25,11 @@ public struct IPv6Address: Hashable, CustomStringConvertible {
     }
 }
 
-/// An IPv6 packet with no extension headers, which is all the tunnel carries for TCP.
+/// An IPv6 packet with no extension headers, which is all the tunnel carries for TCP and UDP.
 public struct IPv6Packet: Equatable {
     public static let headerLength = 40
     public static let tcp: UInt8 = 6
+    public static let udp: UInt8 = 17
     public static let icmpv6: UInt8 = 58
 
     public var source: IPv6Address

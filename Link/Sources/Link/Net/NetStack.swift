@@ -1,9 +1,11 @@
 import Foundation
 
-/// Runs a `TCPStack` over a packet link: packets from the link go to `deliver(_:)`, and the stack's
-/// packets go to `transmit`, one at a time in order. Connections are `ByteStream`s.
+/// Runs a `TCPStack` and a `UDPStack` over a packet link: packets from the link go to `deliver(_:)`,
+/// and the stacks' packets go to `transmit`, one at a time in order. TCP connections are `ByteStream`s
+/// and UDP sockets are `UDPSocket`s.
 public final class NetStack: @unchecked Sendable {
     public let stack: TCPStack
+    public let udp: UDPStack
     private let lock = NSLock()
     private var waiters: [UUID: () -> Bool] = [:]
     private let outgoing: AsyncStream<Data>.Continuation
@@ -14,6 +16,7 @@ public final class NetStack: @unchecked Sendable {
     /// `transmit` sends one IPv6 packet over the link.
     public init(address: IPv6Address, mtu: Int, tickInterval: Double = 0.02, transmit: @escaping (Data) async throws -> Void) {
         stack = TCPStack(address: address, mtu: mtu)
+        udp = UDPStack(address: address, mtu: mtu)
         let (stream, continuation) = AsyncStream<Data>.makeStream()
         outgoing = continuation
         tasks.append(Task {
@@ -37,6 +40,13 @@ public final class NetStack: @unchecked Sendable {
     public var now: Double { Date().timeIntervalSince(start) }
 
     public func deliver(_ packet: Data) {
+        let nextHeaderIndex = packet.startIndex + 6
+        if packet.count >= IPv6Packet.headerLength, packet[nextHeaderIndex] == IPv6Packet.udp,
+           let parsed = IPv6Packet.parse(packet)
+        {
+            locked { udp.handle(parsed) }
+            return
+        }
         locked { stack.handle(packet: packet, now: now) }
     }
 
@@ -51,6 +61,10 @@ public final class NetStack: @unchecked Sendable {
         for task in tasks { task.cancel() }
     }
 
+    private func takeAllOutput() -> [Data] {
+        stack.takeOutput() + udp.takeOutput()
+    }
+
     /// Runs `body` on the stack, sends what it produced and wakes whoever can now go on.
     @discardableResult
     func locked<T>(_ body: () throws -> T) rethrows -> T {
@@ -59,7 +73,7 @@ public final class NetStack: @unchecked Sendable {
         do {
             result = try body()
         } catch {
-            let packets = stack.takeOutput()
+            let packets = takeAllOutput()
             lock.unlock()
             for packet in packets { outgoing.yield(packet) }
             throw error
@@ -67,7 +81,7 @@ public final class NetStack: @unchecked Sendable {
         var ready: [UUID] = []
         for (id, check) in waiters where check() { ready.append(id) }
         for id in ready { waiters.removeValue(forKey: id) }
-        let packets = stack.takeOutput()
+        let packets = takeAllOutput()
         lock.unlock()
         for packet in packets { outgoing.yield(packet) }
         return result
@@ -83,7 +97,7 @@ public final class NetStack: @unchecked Sendable {
                 return
             }
             if let result = check() {
-                let packets = stack.takeOutput()
+                let packets = takeAllOutput()
                 lock.unlock()
                 for packet in packets { outgoing.yield(packet) }
                 continuation.resume(with: result)
@@ -117,6 +131,19 @@ public final class NetStack: @unchecked Sendable {
             return nil
         }
         return TCPStream(net: self, connection: connection)
+    }
+
+    /// A UDP socket that sends to and hears from `address` and `port` only. The stack picks the local
+    /// port unless one is given.
+    public func connectUDP(to address: IPv6Address, port: UInt16, localPort: UInt16? = nil) throws -> UDPSocket {
+        let binding = try locked { try udp.bind(localPort: localPort, remoteAddress: address, remotePort: port) }
+        return UDPSocket(net: self, binding: binding)
+    }
+
+    /// A UDP socket on `localPort` that hears from any remote. Use `receiveFrom()` and `send(_:to:port:)`.
+    public func bindUDP(localPort: UInt16) throws -> UDPSocket {
+        let binding = try locked { try udp.bind(localPort: localPort) }
+        return UDPSocket(net: self, binding: binding)
     }
 
     public func listen(port: UInt16) {
