@@ -31,6 +31,13 @@ enum LabRemote {
             switch value {
             case 10, 11, 12: FloatingCharacter.shared.controlsStyle = Int(value) - 10
             case 20: FloatingCharacter.shared.clearSystemControls()
+            case 70: MicroLab.report()
+            case 71: MicroLab.claim(contentType: 1)
+            case 72: MicroLab.claim(contentType: 2)
+            case 73: MicroLab.claim(contentType: 3)
+            case 74: MicroLab.start()
+            case 75: MicroLab.sweep()
+            case 76: BundleSpoof.pretendToBeFaceTime(); MicroLab.report()
             case 60: CallWindowLab.shared.start(side: 80, clear: true)
             case 61: CallWindowLab.shared.start(side: 80, clear: false)
             case 62: CallWindowLab.shared.report()
