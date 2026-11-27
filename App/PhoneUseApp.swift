@@ -1,9 +1,11 @@
 import SwiftUI
+import WidgetKit
 
 @main
 struct PhoneUseApp: App {
     init() {
         Lab.log("launch")
+        ControlCenter.shared.reloadAllControls()
         if UserDefaults.standard.bool(forKey: "labProbe") {
             WindowProbe.shared.start()
         }

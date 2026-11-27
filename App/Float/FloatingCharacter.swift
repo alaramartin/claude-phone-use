@@ -62,7 +62,7 @@ final class FloatingCharacter: NSObject, ObservableObject {
             sampleBufferDisplayLayer: displayLayer, playbackDelegate: self)
         let controller = AVPictureInPictureController(contentSource: source)
         controller.delegate = self
-        controller.canStartPictureInPictureAutomaticallyFromInline = true
+        controller.canStartPictureInPictureAutomaticallyFromInline = false
         controller.requiresLinearPlayback = true
         self.controller = controller
         if UserDefaults.standard.object(forKey: "labControlsStyle") != nil {
