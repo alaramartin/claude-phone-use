@@ -31,8 +31,13 @@ public enum ServiceCommands {
         var withStream: Bool
         var rest: [String]
         var options: [String: String]
+        /// Our own tunnel, when the command was given `--record` and `--wifi`.
+        var tunnel: Tunnel?
 
         var dial: DeviceDialer {
+            if let tunnel {
+                return { port in try await tunnel.connect(port: port) }
+            }
             let host = self.host
             return { port in try await SocketStream.connect(host: host, port: port) }
         }
@@ -66,6 +71,9 @@ public enum ServiceCommands {
             i += 1
         }
         let env = ProcessInfo.processInfo.environment
+        if options["record"] != nil, options["wifi"] != nil {
+            return Target(host: "", rsdPort: 0, trace: trace, withStream: withStream, rest: rest, options: options)
+        }
         guard let host = options["host"] ?? env["LINK_HOST"],
               let port = UInt16(options["rsd"] ?? env["LINK_RSD_PORT"] ?? "") else {
             RSDCommands.usage("name the device with --host <tunnel address> --rsd <port>, or LINK_HOST and LINK_RSD_PORT (linktool find-rsd prints them)")
@@ -77,8 +85,26 @@ public enum ServiceCommands {
     /// Runs `body` with the device's service list, keeping the RSD connection (and so the listed
     /// ports) open until it returns.
     static func run(_ arguments: [String], _ body: (Target, RSDSession) async throws -> Void) async {
-        guard let target = parse(arguments) else { return }
+        guard var target = parse(arguments) else { return }
+        var control: ControlChannel?
+        defer {
+            target.tunnel?.close()
+            control?.close()
+        }
         do {
+            if let recordPath = target.options["record"], let wifi = target.options["wifi"] {
+                let parts = wifi.split(separator: ":")
+                guard parts.count == 2, let port = UInt16(parts[1]) else {
+                    RSDCommands.usage("--wifi <phone address>:<remote pairing port>, for example 10.0.0.184:49152")
+                    return
+                }
+                let record = try PairRecord.load(URL(fileURLWithPath: recordPath))
+                let opened = try await DeviceTunnel.open(host: String(parts[0]), port: port, record: record, log: target.log ?? { _ in })
+                target.tunnel = opened.tunnel
+                control = opened.control
+                target.rsdPort = opened.tunnel.parameters.serverRSDPort
+                print("our tunnel is up; RSD at [\(opened.tunnel.parameters.serverAddress)]:\(target.rsdPort)")
+            }
             let session = try await target.session()
             do {
                 try await body(target, session)
