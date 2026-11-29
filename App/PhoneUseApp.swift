@@ -6,6 +6,7 @@ struct PhoneUseApp: App {
         Lab.log("launch")
         ChatNotice.shared.start()
         ChatNotice.shared.requestAccess()
+        SelfTest.runIfAsked()
     }
 
     var body: some Scene {
