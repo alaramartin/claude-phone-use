@@ -171,32 +171,57 @@ final class PhoneLink {
 
         let local = LocalAddresses.current()
         step("this phone's addresses: \(local.sorted().joined(separator: ", "))")
-        var chosen: (socket: SocketStream, host: String, port: UInt16)?
+        var ownService: (host: String, port: UInt16)?
         for candidate in found {
             do {
                 let socket = try await SocketStream.connect(endpoint: candidate.endpoint, timeout: 5)
-                guard let remote = socket.remoteHostAndPort else {
+                let remote = socket.remoteHostAndPort
+                socket.close()
+                guard let remote else {
                     step("\(candidate.name): connected, no remote address")
-                    socket.close()
                     continue
                 }
                 if local.contains(LocalAddresses.normalized(remote.host)) {
                     step("\(candidate.name) on \(candidate.interfaces.joined(separator: ",")) is this phone at \(remote.host) port \(remote.port)")
-                    chosen = (socket, remote.host, remote.port)
+                    ownService = (remote.host, remote.port)
                     break
                 }
                 step("\(candidate.name) is another device at \(remote.host) port \(remote.port)")
-                socket.close()
             } catch {
                 step("\(candidate.name): \(describe(error))")
             }
         }
-        guard let chosen else { throw LinkStepError.ownServiceNotFound(found.count) }
-        control = chosen.socket
+        guard let ownService else { throw LinkStepError.ownServiceNotFound(found.count) }
         try Task.checkCancellation()
 
-        let channel = ControlChannel(transport: FramedTransport(chosen.socket))
-        let handshake = try await withTimeout(10, "handshake") { try await channel.handshake() }
+        var hosts = LocalAddresses.wifiIPv4() + ["127.0.0.1", "::1", ownService.host]
+        var seen = Set<String>()
+        hosts = hosts.filter { seen.insert($0).inserted }
+        var reached: (socket: SocketStream, channel: ControlChannel, handshake: HandshakeReply)?
+        for host in hosts {
+            do {
+                let socket = try await SocketStream.connect(host: host, port: ownService.port, timeout: 5)
+                let channel = ControlChannel(transport: FramedTransport(socket))
+                do {
+                    let handshake = try await withTimeout(5, "handshake") { try await channel.handshake() }
+                    step("handshake at \(host) port \(ownService.port) worked")
+                    reached = (socket, channel, handshake)
+                    break
+                } catch {
+                    socket.close()
+                    throw error
+                }
+            } catch {
+                step("\(host) port \(ownService.port): \(describe(error))")
+            }
+        }
+        guard let reached else { throw LinkStepError.ownServiceNotFound(found.count) }
+        let chosen = (socket: reached.socket, port: ownService.port)
+        control = chosen.socket
+        let channel = reached.channel
+        let handshake = reached.handshake
+        try Task.checkCancellation()
+
         step("handshake: \(handshake.raw)")
 
         let session = try await withTimeout(15, "pair-verify") {
@@ -506,6 +531,27 @@ enum LocalAddresses {
             }
         }
         return addresses
+    }
+
+    /// IPv4 addresses on the Wi-Fi and wired interfaces, leaving out link-local ones.
+    static func wifiIPv4() -> [String] {
+        var addresses: [(interface: String, host: String)] = []
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return [] }
+        defer { freeifaddrs(list) }
+        var cursor: UnsafeMutablePointer<ifaddrs>? = first
+        while let entry = cursor {
+            defer { cursor = entry.pointee.ifa_next }
+            guard let address = entry.pointee.ifa_addr, Int32(address.pointee.sa_family) == AF_INET else { continue }
+            let name = String(cString: entry.pointee.ifa_name)
+            guard name.hasPrefix("en") else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(address, socklen_t(MemoryLayout<sockaddr_in>.size), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                let text = String(cString: host)
+                if !text.hasPrefix("169.254.") { addresses.append((name, text)) }
+            }
+        }
+        return addresses.sorted { ($0.interface == "en0" ? 0 : 1, $0.interface) < ($1.interface == "en0" ? 0 : 1, $1.interface) }.map(\.host)
     }
 
     static func normalized(_ host: String) -> String {
