@@ -41,13 +41,17 @@ public actor RemoteXPCConnection {
     /// Sets up the HTTP/2 connection and the two RemoteXPC channels.
     public func connect(timeout: Double = 5) async throws {
         try await http2.start()
+        try await http2.waitForPeerSettings(timeout: timeout)
         try await http2.openStream(Self.rootStream)
+        let rootAnswered = try await http2.waitForPeerHeaders(on: Self.rootStream)
+        log?("peer HEADERS on stream \(Self.rootStream): \(rootAnswered ? "yes" : "none within 2 s")")
         try await sendRaw(.request([:], messageID: 0, wantingReply: false), on: Self.rootStream)
         nextRootMessageID = 1
-        try await http2.openStream(Self.replyStream)
         try await sendRaw(XPCMessage(flags: [.alwaysSet, .rootChannelOpen], messageID: 0), on: Self.rootStream)
+        try await http2.openStream(Self.replyStream)
+        let replyAnswered = try await http2.waitForPeerHeaders(on: Self.replyStream)
+        log?("peer HEADERS on stream \(Self.replyStream): \(replyAnswered ? "yes" : "none within 2 s")")
         try await sendRaw(XPCMessage(flags: [.alwaysSet, .initHandshake], messageID: 0), on: Self.replyStream)
-        try await http2.waitForPeerSettings(timeout: timeout)
     }
 
     /// Sends a dictionary on the root stream and returns the message id used.

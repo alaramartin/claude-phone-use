@@ -44,6 +44,9 @@ public actor HTTP2Connection {
     private var peerSettingsSeen = false
     private var settingsWaiters: [CheckedContinuation<Void, Error>] = []
 
+    private var peerOpenedStreams: Set<UInt32> = []
+    private var headersWaiters: [UInt32: [CheckedContinuation<Void, Error>]] = [:]
+
     private let sendLock = AsyncLock()
 
     /// DATA and RST_STREAM events in arrival order. It ends with the error that ended the connection.
@@ -78,6 +81,29 @@ public actor HTTP2Connection {
         if peerSettingsSeen { return }
         if let failure { throw failure }
         try await withCheckedThrowingContinuation { settingsWaiters.append($0) }
+    }
+
+    /// Waits up to `timeout` for the peer's HEADERS on `streamID`. Returns whether they came.
+    /// RemoteXPC peers answer each stream we open with their own HEADERS, and an iPhone resets a
+    /// stream that carries our DATA before it has sent them.
+    @discardableResult
+    public func waitForPeerHeaders(on streamID: UInt32, timeout: Double = 2) async throws -> Bool {
+        if peerOpenedStreams.contains(streamID) { return true }
+        if let failure { throw failure }
+        do {
+            try await withTimeout(timeout, "the peer's HEADERS on stream \(streamID)") {
+                try await self.awaitHeaders(streamID)
+            }
+            return true
+        } catch StreamError.timedOut {
+            return false
+        }
+    }
+
+    private func awaitHeaders(_ streamID: UInt32) async throws {
+        if peerOpenedStreams.contains(streamID) { return }
+        if let failure { throw failure }
+        try await withCheckedThrowingContinuation { headersWaiters[streamID, default: []].append($0) }
     }
 
     public func send(_ frame: HTTP2Frame) async throws {
@@ -203,7 +229,11 @@ public actor HTTP2Connection {
         case .goaway:
             let debug = String(decoding: frame.payload.dropFirst(8), as: UTF8.self)
             throw HTTP2Error.goaway(errorCode: frame.errorCode ?? 0, debug: debug)
-        case .headers, .continuation, .priority, .pushPromise, .none:
+        case .headers:
+            peerOpenedStreams.insert(frame.streamID)
+            let waiters = headersWaiters.removeValue(forKey: frame.streamID) ?? []
+            waiters.forEach { $0.resume() }
+        case .continuation, .priority, .pushPromise, .none:
             break
         }
     }
@@ -230,9 +260,10 @@ public actor HTTP2Connection {
     private func fail(_ error: Error) {
         if failure == nil { failure = error }
         events.finish(failure ?? error)
-        let waiters = windowWaiters + settingsWaiters
+        let waiters = windowWaiters + settingsWaiters + headersWaiters.values.flatMap { $0 }
         windowWaiters = []
         settingsWaiters = []
+        headersWaiters = [:]
         waiters.forEach { $0.resume(throwing: failure ?? error) }
     }
 }

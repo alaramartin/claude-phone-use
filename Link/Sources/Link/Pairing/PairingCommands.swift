@@ -137,8 +137,8 @@ public enum PairingCommands {
             let rsd: USBPairing.RSDLink
             let host: String
             if let givenRSD {
-                let stream = try await SocketStream.connect(host: givenRSD, port: RSDClient.port)
-                rsd = try await USBPairing.openRSD(on: stream)
+                let stream = try await BSDStream.connect(host: givenRSD, port: RSDClient.port)
+                rsd = try await USBPairing.openRSD(on: stream, log: say)
                 host = givenRSD
             } else {
                 let found = await USBPairing.findRSD()

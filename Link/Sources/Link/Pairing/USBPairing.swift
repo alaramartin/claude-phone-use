@@ -37,30 +37,22 @@ public enum USBPairing {
     }
 
     public static func openRSD(_ found: Bonjour.Found, log: @escaping (String) -> Void) async throws -> (RSDLink, String) {
-        let stream = try await SocketStream.connect(endpoint: found.endpoint)
-        guard let remote = stream.remoteHostAndPort else {
-            stream.close()
+        let probe = try await SocketStream.connect(endpoint: found.endpoint)
+        let remote = probe.remoteHostAndPort
+        probe.close()
+        guard let remote else {
             throw PairingError.unexpected("no remote address for \(found)", nil)
         }
-        log("RSD at [\(remote.host)]:\(remote.port)")
-        return (try await openRSD(on: stream), remote.host)
+        log("RSD advertised at [\(remote.host)]:\(remote.port); connecting to port \(RSDClient.port)")
+        let stream = try await BSDStream.connect(host: remote.host, port: RSDClient.port)
+        return (try await openRSD(on: stream, log: log), remote.host)
     }
 
     /// The RSD handshake on `stream`, keeping the connection open.
-    public static func openRSD(on stream: ByteStream, timeout: Double = 10) async throws -> RSDLink {
-        let connection = RemoteXPCConnection(stream: stream)
-        do {
-            try await connection.connect()
-            try await connection.send(RSDClient.handshake(hostUUID: UUID()), wantingReply: false)
-            var reply = try await connection.receiveDictionary(timeout: timeout)
-            while reply["Services"] == nil {
-                reply = try await connection.receiveDictionary(timeout: timeout)
-            }
-            return RSDLink(connection: connection, info: RSDPeerInfo(reply))
-        } catch {
-            await connection.close()
-            throw error
-        }
+    public static func openRSD(on stream: ByteStream, timeout: Double = 10, log: ((String) -> Void)? = nil) async throws -> RSDLink {
+        let session = try await RSDClient.connect(on: stream, timeout: timeout, log: log)
+        log?("RSD listed \(session.info.services.count) services")
+        return RSDLink(connection: session.connection, info: session.info)
     }
 
     public static func openService(rsd: RSDLink, host: String, log: @escaping (String) -> Void) async throws -> ServiceLink {
@@ -68,7 +60,7 @@ public enum USBPairing {
             throw PairingError.unexpected("RSD does not list \(untrustedTunnelService); services: \(rsd.info.services.map(\.name))", nil)
         }
         log("\(untrustedTunnelService) on port \(service.port)")
-        let stream = try await SocketStream.connect(host: host, port: service.port)
+        let stream = try await BSDStream.connect(host: host, port: service.port)
         let xpc = RemoteXPCConnection(stream: stream)
         try await xpc.connect()
         let transport = XPCControlTransport(connection: xpc)
