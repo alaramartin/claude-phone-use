@@ -67,7 +67,7 @@ struct Agent {
                 screen = unchanged
             } else {
                 do {
-                    screen = try await control.readScreen(only: onlyApps)
+                    screen = try await settledScreen(after: history.last { $0.action != .wait(0) }?.action)
                 } catch {
                     let step = AgentStep(screen: Screen(bundleID: "", elements: [], size: .zero), action: .fail("could not read the screen: \(error)"))
                     history.append(step)
@@ -116,6 +116,32 @@ struct Agent {
         history.append(step)
         await onStep(step)
         return history
+    }
+
+    /// Reads the screen. After a tap or anything else that changes screens, it reads again until
+    /// two reads in a row agree, since a new screen keeps moving while it loads: a row read
+    /// during that time is somewhere else by the time it is tapped.
+    private func settledScreen(after action: AgentAction?) async throws -> Screen {
+        var screen = try await control.readScreen(only: onlyApps)
+        switch action {
+        case .tap, .longPress, .open, .home: break
+        default: return screen
+        }
+        for _ in 0..<3 {
+            try? await Task.sleep(for: .seconds(0.4))
+            let again = try await control.readScreen(only: onlyApps)
+            if Self.layout(again) == Self.layout(screen) { return again }
+            screen = again
+        }
+        return screen
+    }
+
+    /// What a screen shows and where, rounded to a few points.
+    static func layout(_ screen: Screen) -> String {
+        screen.bundleID + "|" + screen.visible.map { element in
+            let f = element.frame
+            return "\(element.typeName) \(element.text) \(Int(f.minX / 4)),\(Int(f.minY / 4)),\(Int(f.width / 4)),\(Int(f.height / 4))"
+        }.joined(separator: "|")
     }
 
     /// What a screen shows, to tell whether an action changed it.
@@ -273,12 +299,24 @@ struct ScriptedBrain: AgentBrain {
         if let name = rest(after: ["tap", "press", "click", "select", "choose"]) {
             // Taps on a back button are part of looking; any other tap finishes the step.
             func backTap(_ step: AgentStep) -> Bool { if case .tap(_, let what) = step.action { return what.hasPrefix("back") || what.hasPrefix("clear") } else { return false } }
-            if tries.contains(where: { if case .tap = $0.action { return !backTap($0) } else { return false } }) { return finished }
             let wanted = unquote(name)
+            // A tap that changed the screen finishes the step. One that left it as it was missed:
+            // that spot is ruled out and the looking goes on, up to two misses.
+            var missed: [CGPoint] = []
+            for (index, step) in tries.enumerated() {
+                guard case .tap(let point, _) = step.action, !backTap(step) else { continue }
+                let after = index + 1 < tries.count ? tries[index + 1].screen : screen
+                if Agent.looks(step.screen) != Agent.looks(after) { return finished }
+                missed.append(point)
+            }
+            if missed.count >= 2 { return .fail("tapping \"\(wanted)\" changed nothing on the screen") }
+            func ruledOut(_ element: ScreenElement) -> Bool {
+                missed.contains { abs($0.x - element.center.x) < 12 && abs($0.y - element.center.y) < 12 }
+            }
             // A name of one or two characters, or a number, has to match whole.
             let short = wanted.count <= 2 || Double(wanted) != nil
             let lower = wanted.lowercased()
-            let found = screen.find(wanted)
+            let found = screen.find(wanted).filter { !ruledOut($0) }
             let exact = found.filter { $0.text.lowercased() == lower || $0.label?.lowercased() == lower }
             // Words that only appear inside a longer label are a fallback, used once scrolling
             // hasn't turned up the words on their own.
@@ -288,13 +326,29 @@ struct ScriptedBrain: AgentBrain {
             // is close enough to tap at once; half waits until the page has been looked through.
             if partial.isEmpty, !short {
                 let words = Self.words(lower)
-                let scored = screen.visible.filter(\.isActionable).map { ($0, Self.words($0.text.lowercased()).intersection(words).count) }
+                let scored = screen.visible.filter { $0.isActionable && !ruledOut($0) }.map { ($0, Self.words($0.text.lowercased()).intersection(words).count) }
                 if words.count > 1, let best = scored.max(by: { $0.1 < $1.1 }), best.1 > 0 {
                     if best.1 * 3 >= words.count * 2 { return .tap(best.0.center, what: "\"\(best.0.text)\"") }
                     if best.1 * 2 >= words.count { partial = [best.0] }
                 }
             }
-            if let target = exact.first(where: { $0.isActionable }) ?? exact.first { return .tap(target.center, what: "\"\(target.text)\"") }
+            // Rows under a toolbar floating at the bottom, or near the bottom edge, are moved
+            // up into the open first, twice at most.
+            let nudges = tries.filter { if case .swipe(_, _, let what) = $0.action { return what.hasPrefix("nudge") } else { return false } }.count
+            let bars = screen.visible.filter { ["toolbar", "tabbar"].contains($0.typeName) && $0.frame.minY > size.height / 2 }
+            let floor = min(bars.map(\.frame.minY).min() ?? size.height, size.height - 100)
+            func hidden(_ element: ScreenElement) -> Bool {
+                element.center.y > floor && !bars.contains { $0.frame.contains(element.center) && $0.frame.height < 120 && element.frame.height < $0.frame.height }
+            }
+            if let target = exact.first(where: { $0.isActionable }) {
+                if hidden(target), nudges < 2 {
+                    return .swipe(from: CGPoint(x: middle.x, y: size.height * 0.6), to: CGPoint(x: middle.x, y: size.height * 0.35), what: "nudge up to bring \"\(target.text)\" into the open")
+                }
+                return .tap(target.center, what: "\"\(target.text)\"")
+            }
+            // The words as the title in the middle of the top bar: this is already their page.
+            if tries.isEmpty, exact.contains(where: { !$0.isActionable && $0.center.y < 140 && abs($0.center.x - middle.x) < 40 }) { return finished }
+            if let target = exact.first { return .tap(target.center, what: "\"\(target.text)\"") }
             // Scrolling the home screen opens search, so there it gives up instead.
             if screen.bundleID == Self.springBoard {
                 if let target = partial.first { return .tap(target.center, what: "\"\(target.text)\"") }
@@ -336,6 +390,18 @@ struct ScriptedBrain: AgentBrain {
         return .fail("don't know how to \"\(step)\"")
     }
 
+    /// An app opens on the page it last showed. Steps written as "open Settings, tap General"
+    /// start from its first page, so this goes back until there is no back button, or a back
+    /// tap changes nothing, six screens at most.
+    private func toFirstPage(_ screen: Screen, tries: [AgentStep]) -> AgentAction {
+        let backs = tries.filter { if case .tap(_, let what) = $0.action { return what.hasPrefix("back to the first page") } else { return false } }
+        if let last = backs.last, Agent.looks(last.screen) == Agent.looks(screen) { return .wait(0) }
+        if backs.count < 6, let back = Self.backButton(on: screen) {
+            return .tap(back.center, what: "back to the first page, \"\(back.text)\"")
+        }
+        return .wait(0)
+    }
+
     /// The words of a label, without small joining words.
     static func words(_ text: String) -> Set<String> {
         Set(text.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !["and", "the", "a", "of", "to", "my"].contains($0) })
@@ -346,7 +412,12 @@ struct ScriptedBrain: AgentBrain {
     static func backButton(on screen: Screen) -> ScreenElement? {
         let buttons = screen.visible.filter { $0.typeName == "button" && $0.isActionable }
         if let back = buttons.first(where: { $0.text.lowercased() == "back" }) { return back }
-        return buttons.filter { $0.center.y < 140 && $0.center.x < screen.size.width / 3 }.min { $0.center.x < $1.center.x }
+        // Icon names such as "chevron" belong to rows and their disclosure arrows, not to the
+        // back button, and slivers a few points wide are rows scrolled out of the way.
+        let icons: Set<String> = ["chevron", "more", "ellipsis", "close", "add", "search", "edit", "cancel", "done", "select", ""]
+        return buttons.filter {
+            $0.center.y < 140 && $0.center.x < screen.size.width / 3 && $0.frame.width >= 20 && !icons.contains($0.text.lowercased())
+        }.min { ($0.center.y, $0.center.x) < ($1.center.y, $1.center.x) }
     }
 
     /// Opens an app the way a person does: its icon when it is on the home screen page in view,
@@ -361,11 +432,11 @@ struct ScriptedBrain: AgentBrain {
         let swiped = did { if case .swipe = $0 { return true } else { return false } }
         // A bundle ID, or the name of one of Apple's apps, opens straight away.
         if let bundleID = name.contains(".") && !name.contains(" ") ? name : Self.appleApps[wanted] {
-            if screen.bundleID == bundleID { return .wait(0) }
+            if screen.bundleID == bundleID { return toFirstPage(screen, tries: tries) }
             return tries.isEmpty ? .open(bundleID: bundleID) : .fail("\(name) didn't open")
         }
         if screen.bundleID != Self.springBoard, screen.bundleID != Self.search {
-            if tapped || appLabel == wanted { return .wait(0) }
+            if tapped || appLabel == wanted { return toFirstPage(screen, tries: tries) }
             return tries.count < 2 ? .home : .fail("couldn't get to the home screen")
         }
         func named(_ elements: [ScreenElement]) -> ScreenElement? {

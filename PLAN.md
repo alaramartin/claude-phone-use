@@ -351,13 +351,20 @@ The "Automation Running" overlay. While Automation Mode is on, launchd keeps `Au
 
 Claude writes the plan. When Do it is tapped on a claude.ai answer, the card sends one more message in the same chat, shown in the card as "Do it", asking for the steps one per line in `ScriptedBrain`'s words, and hands them over in the request (`DoIt.Request.steps`). `PlanBrain` follows them first and asks Apple's on-device model only when a step fails. When the card answered with Apple's model, Apple's model writes the plan. `PHONEUSE_DOIT_STEPS` (steps separated by "|") stands in for Claude's steps in the `doit` self-test, `PHONEUSE_DOIT_APPS` adds apps the test may work in, and `PHONEUSE_DOIT_SHOW=1` logs the buttons and fields on each screen.
 
-Working in Settings, measured on 2026-11-29 with Alara's go-ahead: "open Settings, tap General, tap About" in 16.8 s, and "open Settings, tap Battery, tap Battery Health & Charging" in 26 s. What it took:
+Working in Settings, measured on 2026-11-29 with Alara's go-ahead: "open Settings, tap General, tap About" in 16.8 s, and "open Settings, tap Battery, tap Battery Health & Charging" in 26 s. Alara then ran it from a real claude.ai card: Claude wrote the steps and the run took 7.7 s, but its last tap missed and she tapped Battery Health herself. What it took:
 - Apple's apps open by bundle ID from their names (`ScriptedBrain.appleApps`), so they don't go through search.
 - Settings reopens on the last page it showed. A tap target that isn't on the page is looked for down the page, then back up, then a screen back, up to four screens. The back button is the one labelled Back, or else the button at the top left, which carries the previous screen's title.
 - A search left in a field, or a search open with the keyboard up, is cleared or closed before looking further. Apps list what the keyboard covers as if it were showing, so `Screen.visible` leaves out anything below the keyboard's top; a tap on "Battery" in Settings' recent searches had landed on the space bar.
 - Exact words win over words inside a longer label ("HDR, General → Screen-Capture" had been tapped for "General"). When neither is there, the button sharing two thirds of the words is tapped ("Battery Health" for "Battery Health & Charging").
 - Before each tap the agent checks which app is under the point and waits up to 5 s while something else, such as a notification banner, is over it. A banner had come down over Settings' back button and the tap opened Messages; the fence sent the phone home without reading it.
 - Typing happens only when a text field has focus.
+- After a tap, an open or Home, the agent reads the screen until two reads agree, since a new page keeps moving while it loads. On Alara's own try the Battery page was still filling in its graphs when "Battery Health" was read and tapped, the tap missed, and the run still said "Done".
+- A tap step finishes only when the screen changed. A tap that changed nothing rules that spot out and the looking goes on; two misses stop the step. That caught taps on a page's title and on rows under Settings' floating search bar.
+- Words that are the title of the page already showing count as already there.
+- Rows under a toolbar floating at the bottom, or near the bottom edge, are nudged up before the tap.
+- After "open <app>", the agent goes back to the app's first page, since apps reopen where they were and written steps start from the first page. The back button is the one labelled Back or the one at the top left of the navigation bar, never an icon such as "chevron", Edit or Cancel, and nothing under the status bar counts: rows scrolled up there are still listed.
+
+Measured afterwards: "open Settings, tap General, tap iPhone Storage" from the Accessibility page in 24 s, and the battery steps from the iPhone Storage page in 29.5 s.
 
 Self-tests run the agent with `onlyApps` set to Claude Phone and the home screen: when another app comes to the front, the agent goes home without reading it and stops. A test before this fence existed tapped a Spotlight suggestion into Calendar. Alara tapped Do it in a real card on 2026-11-29 after "how do i scroll down on the screen": the app planned it, swiped down twice and finished in 5.4 s.
 

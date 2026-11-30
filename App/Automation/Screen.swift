@@ -68,8 +68,14 @@ struct Screen {
             element.frame.width > 0 && element.frame.height > 0 && element.frame.intersects(bounds)
                 && (element.isActionable || !element.text.isEmpty)
                 && (element.typeName == "key" || element.center.y < keyboardTop)
+                // Under the status bar a tap scrolls to the top; rows scrolled up there are
+                // listed but out of reach.
+                && element.center.y >= Self.statusBarHeight
         }
     }
+
+    /// The status bar on the iPhone 16 Pro, in points.
+    static let statusBarHeight: CGFloat = 50
 
     /// Where the on-screen keyboard starts, with its suggestion bar, or the bottom of the screen
     /// when no keyboard is up. Apps list what the keyboard covers as if it were showing.
