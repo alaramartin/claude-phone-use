@@ -54,6 +54,7 @@ final class DoItRunner {
 
     private func run(_ request: DoIt.Request, cameForward: Bool) async {
         let control = PhoneControl.shared
+        let mark = await control.noted
         if cameForward {
             let size = UIScreen.main.bounds.size
             // A swipe right along the bottom edge goes back to the previous app.
@@ -73,7 +74,6 @@ final class DoItRunner {
             }
             Lab.log(String(format: "do it: started after %.2f s, in front: ", Date().timeIntervalSince(waited)) + seen.joined(separator: ", "))
         }
-        let mark = await control.noted
         let brain = PlanBrain(answer: request.answer, steps: request.steps, log: { Lab.log("do it: \($0)") })
         let started = Date()
         let steps = await Agent(maxSteps: 30, onlyApps: onlyApps).run(goal: request.question, brain: brain) { step in
