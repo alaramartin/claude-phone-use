@@ -285,7 +285,18 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     private static func jpeg(from url: URL) -> Data? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return nil }
+        let data: Data
+        do {
+            data = try Data(contentsOf: url)
+        } catch {
+            cardLog("PhoneUseChat screenshot file unreadable (scoped %@): %@ at %@", scoped ? "yes" : "no",
+                "\(error)", url.path)
+            return nil
+        }
+        guard let image = UIImage(data: data) else {
+            cardLog("PhoneUseChat screenshot file has %d bytes that aren't an image", data.count)
+            return nil
+        }
         return image.jpegData(compressionQuality: 0.85)
     }
 

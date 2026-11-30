@@ -264,11 +264,58 @@
     if (now !== lastState) {
       lastState = now;
       post('state', { state: now, path: location.pathname });
-      if (now === 'ready') report();
+      if (now === 'ready') { report(); dump('ready'); }
     }
   }
   setInterval(checkState, 250);
   checkState();
+
+  // The page's structure without its text, for fixing `find` when claude.ai
+  // changes: element names, test ids, data attribute names and button
+  // labels, and the ancestors of the composer and of the latest question.
+  function describe(el) {
+    if (!el || !el.tagName) return '';
+    const testid = el.getAttribute('data-testid');
+    const data = [...el.attributes].map((a) => a.name).filter((n) => n.startsWith('data-') && n !== 'data-testid');
+    const cls = typeof el.className === 'string' ? el.className.trim().split(/\s+/).slice(0, 6).join('.') : '';
+    return el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + (testid ? '[testid=' + testid + ']' : '') +
+      (el.getAttribute('role') ? '[role=' + el.getAttribute('role') + ']' : '') +
+      (el.getAttribute('aria-label') ? '[aria=' + el.getAttribute('aria-label') + ']' : '') +
+      (data.length ? '[' + data.join(',') + ']' : '') + (cls ? '.' + cls : '');
+  }
+  function chain(el, levels) {
+    const out = [];
+    for (let i = 0; el && i < levels; i++, el = el.parentElement) out.push(describe(el));
+    return out.join(' < ');
+  }
+  function dump(why) {
+    const editor = first(find.editor);
+    const testids = [...new Set([...document.querySelectorAll('[data-testid]')].map((e) => e.getAttribute('data-testid')))];
+    const dataNames = new Set();
+    for (const e of document.body.querySelectorAll('*')) for (const a of e.attributes) if (a.name.startsWith('data-')) dataNames.add(a.name);
+    const buttons = [...new Set([...document.querySelectorAll('button')].map((b) => b.getAttribute('aria-label') || ('(' + (b.getAttribute('data-testid') || b.type || '') + ')')))];
+    const files = [...document.querySelectorAll('input[type="file"]')].map(describe);
+    const lines = [
+      'dump ' + why + ' at ' + location.pathname,
+      'editor: ' + chain(editor, 9),
+      'composer buttons: ' + (editor ? [...composerOf(editor).querySelectorAll('button')].map(describe).join(' | ') : ''),
+      'file inputs: ' + files.join(' | '),
+      'testids: ' + testids.join(', '),
+      'data attributes: ' + [...dataNames].join(', '),
+      'button labels: ' + buttons.slice(0, 60).join(', '),
+    ];
+    const question = asked[asked.length - 1];
+    if (question) {
+      let best = null;
+      for (const e of document.body.querySelectorAll('*')) {
+        if ((e.textContent || '').trim() === question.trim()) best = e;
+      }
+      lines.push('question: ' + chain(best, 10));
+      const prose = [...document.querySelectorAll('[class*="markdown"], [class*="prose"], [class*="font-claude"], [class*="response"], [data-message-author-role]')];
+      lines.push('answer-like: ' + prose.slice(-4).map((e) => chain(e, 6)).join(' || '));
+    }
+    for (const line of lines) log(line.slice(0, 1500));
+  }
 
   function report() {
     post('report', {
@@ -392,8 +439,11 @@
       fail(index, 'claude.ai would not send this.');
       return { ok: false, why: 'send button stayed disabled' };
     }
+    log('send button: ' + describe(button));
     button.click();
     if (document.activeElement === editor) editor.blur();
+    setTimeout(() => dump('4 s after asking'), 4000);
+    setTimeout(() => dump('12 s after asking'), 12000);
     watchFor(index);
     return { ok: true, how };
   }
