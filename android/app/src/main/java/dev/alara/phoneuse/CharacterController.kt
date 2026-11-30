@@ -48,6 +48,8 @@ object CharacterController {
 
     private lateinit var app: Context
     private lateinit var wm: WindowManager
+    private lateinit var host: Context
+    private var windowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
     private val main = Handler(Looper.getMainLooper())
     private val brain: Brain = ScriptedBrain()
 
@@ -72,22 +74,38 @@ object CharacterController {
         if (::app.isInitialized) return
         app = context.applicationContext
         wm = app.getSystemService(WindowManager::class.java)
+        host = app
     }
 
-    fun canShow(context: Context) = Settings.canDrawOverlays(context)
+    fun canShow(context: Context) = Hands.instance != null || Settings.canDrawOverlays(context)
+
+    /**
+     * With the hands on, the windows belong to the accessibility service as
+     * accessibility overlays: the system keeps them over every app, Settings
+     * included, and passes touches around them. Without the hands they are
+     * "display over other apps" windows.
+     */
+    private fun pickHost() {
+        val hands = Hands.instance
+        host = hands ?: app
+        windowType = if (hands != null) WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        else WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        wm = host.getSystemService(WindowManager::class.java)
+    }
 
     fun turnOn(context: Context): Boolean {
         init(context)
         if (isOn) return true
         if (!canShow(app)) return false
+        pickHost()
 
-        val hl = HighlightView(app, dp(10f), dp(2f))
+        val hl = HighlightView(host, dp(10f), dp(2f))
         highlightParams = overlayParams(1, 1, touchable = false).apply { alpha = 0.8f }
         hl.visibility = View.INVISIBLE
         wm.addView(hl, highlightParams)
         highlight = hl
 
-        val view = CharacterView(app, dp(5f))
+        val view = CharacterView(host, dp(5f))
         characterParams = overlayParams(view.widthPx, view.heightPx, touchable = true)
         val home = home(view)
         characterParams.x = home.first
@@ -97,7 +115,7 @@ object CharacterController {
         character = view
 
         isOn = true
-        Log.i(TAG, "character on at $home")
+        Log.i(TAG, "character on at $home as ${if (host is Hands) "accessibility overlay" else "app overlay"}")
         refreshTile()
         return true
     }
@@ -106,8 +124,8 @@ object CharacterController {
         if (!isOn) return
         glide?.cancel()
         closePill(goHome = false)
-        character?.let { wm.removeView(it) }
-        highlight?.let { wm.removeView(it) }
+        character?.let { runCatching { wm.removeView(it) } }
+        highlight?.let { runCatching { wm.removeView(it) } }
         character = null
         highlight = null
         isOn = false
@@ -116,7 +134,15 @@ object CharacterController {
     }
 
     fun handsChanged() {
-        if (::app.isInitialized) refreshTile()
+        if (!::app.isInitialized) return
+        main.post {
+            val wantHands = Hands.instance != null
+            if (isOn && wantHands != (host is Hands)) {
+                turnOff()
+                turnOn(app)
+            }
+            refreshTile()
+        }
     }
 
     private val follow = Runnable { followTarget() }
@@ -154,7 +180,7 @@ object CharacterController {
         if (!touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         return WindowManager.LayoutParams(
             w, h,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+            windowType,
             flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
@@ -330,7 +356,7 @@ object CharacterController {
         target = found
         imeHeight = -1
         character?.pose = Mascot.Pose.LISTEN
-        val view = PillView(app, ::dp, found?.text, onSubmit = ::submit, onClose = { closePill(goHome = true) })
+        val view = PillView(host, ::dp, found?.text, onSubmit = ::submit, onClose = { closePill(goHome = true) }, onFocus = { pillFocus(true) })
         val s = screen()
         pillParams = overlayParams(s.width() - dpi(16f), WindowManager.LayoutParams.WRAP_CONTENT, touchable = true, focusable = true).apply {
             softInputMode = WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE or
@@ -360,6 +386,18 @@ object CharacterController {
         main.postDelayed({ pill?.showKeyboard() }, 150)
     }
 
+    /** Gives keyboard focus to the pill, or back to the app under it so the hands act there. */
+    private fun pillFocus(on: Boolean) {
+        val view = pill ?: return
+        val flag = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        val was = pillParams.flags
+        pillParams.flags = if (on) was and flag.inv() else was or flag
+        if (pillParams.flags == was) return
+        if (!on) view.hideKeyboard()
+        wm.updateViewLayout(view, pillParams)
+        if (on) main.postDelayed({ pill?.showKeyboard() }, 100)
+    }
+
     /** Puts the pill next to the character, clear of the keyboard and of the app's bottom bar. */
     private fun placePill(add: Boolean = false) {
         val view = pill ?: return
@@ -384,7 +422,7 @@ object CharacterController {
         val view = pill
         if (view != null) {
             view.hideKeyboard()
-            wm.removeView(view)
+            runCatching { wm.removeView(view) }
             pill = null
         }
         target = null
@@ -413,7 +451,7 @@ object CharacterController {
             return
         }
         val changesScreen = reply.actions.any { it !is Action.Copy }
-        if (changesScreen) view.hideKeyboard()
+        if (changesScreen) pillFocus(false)
         if (reply.actions.any { it is Action.Open || it is Action.Home || it is Action.Back || it is Action.Scroll || it is Action.Tap }) {
             hideHighlight()
             target = null
@@ -463,6 +501,7 @@ object CharacterController {
         about: String?,
         private val onSubmit: (String) -> Unit,
         private val onClose: () -> Unit,
+        private val onFocus: () -> Unit,
     ) : LinearLayout(context) {
         val edit: EditText
         private val bubble: TextView
@@ -496,6 +535,10 @@ object CharacterController {
                 ellipsize = TextUtils.TruncateAt.END
                 inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 imeOptions = EditorInfo.IME_ACTION_SEND
+                setOnTouchListener { _, e ->
+                    if (e.actionMasked == MotionEvent.ACTION_DOWN) onFocus()
+                    false
+                }
                 setOnEditorActionListener { _, actionId, event ->
                     val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
                     if (actionId == EditorInfo.IME_ACTION_SEND || enter) {

@@ -44,7 +44,7 @@ class ScriptedBrain : Brain {
 
         if (ask.startsWith("copy")) {
             target ?: return needsTarget()
-            return Reply("Copied “${short(target)}”.", listOf(Action.Copy(target)))
+            return Reply("Copied “${short(target)}”", listOf(Action.Copy(target)))
         }
 
         if (Regex("^(?:what does (?:this|that|it) say|read (?:this|that|it)(?: to me)?|what(?:'s| is) (?:this|that)|explain (?:this|that)|summari[sz]e (?:this|that))").containsMatchIn(ask)) {
