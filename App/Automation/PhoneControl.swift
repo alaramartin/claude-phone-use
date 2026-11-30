@@ -1,0 +1,148 @@
+import Foundation
+import UIKit
+
+enum PhoneControlError: Error, CustomStringConvertible {
+    case noSession(String)
+    case timedOut(String)
+    case failed(String)
+
+    var description: String {
+        switch self {
+        case .noSession(let text): return "no session with the phone's UI testing daemon: \(text)"
+        case .timedOut(let what): return "\(what) got no answer within the time limit"
+        case .failed(let text): return text
+        }
+    }
+}
+
+/// Taps, types and reads the screen through the phone's own UI testing daemon.
+actor PhoneControl {
+    static let shared = PhoneControl()
+
+    private var session: AnyObject?
+    private(set) var log: [String] = []
+
+    private func note(_ line: String) {
+        log.append(line)
+        if log.count > 200 { log.removeFirst(log.count - 200) }
+    }
+
+    /// Opens the session and turns Automation Mode on, once.
+    func start() async throws -> AnyObject {
+        if let session { return session }
+        let loaded = DaemonAutomation.loadFrameworks()
+        note("frameworks: " + loaded)
+        var lines: [String] = []
+        let opened: AnyObject? = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: DaemonAutomation.session(log: { lines.append($0) }) as AnyObject?)
+            }
+        }
+        lines.forEach(note)
+        guard let opened else { throw PhoneControlError.noSession(loaded) }
+        do {
+            try DaemonAutomation.enableMode(opened)
+        } catch {
+            throw PhoneControlError.failed("Automation Mode did not turn on: \(error.localizedDescription)")
+        }
+        do {
+            try await Self.wait("loading accessibility", seconds: 40) { DaemonAutomation.loadAccessibility(opened, completion: Self.done($0)) }
+            note("accessibility loaded")
+        } catch {
+            note("accessibility did not load: \(error)")
+        }
+        session = opened
+        return opened
+    }
+
+    /// Forgets the session, so the next call opens a new one.
+    func reset() { session = nil }
+
+    private static func wait<T>(_ what: String, seconds: Double = 15, _ body: @escaping (@escaping (Result<T, Error>) -> Void) -> Void) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            let once = SelfTest.OnceFlag()
+            body { result in once.run { continuation.resume(with: result) } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) {
+                once.run { continuation.resume(throwing: PhoneControlError.timedOut(what)) }
+            }
+        }
+    }
+
+    private static func done(_ finish: @escaping (Result<Void, Error>) -> Void) -> (Error?) -> Void {
+        { error in finish(error.map { .failure($0) } ?? .success(())) }
+    }
+
+    func tap(_ point: CGPoint) async throws {
+        let session = try await start()
+        try await Self.wait("tap") { DaemonAutomation.swipe(session, from: point, to: point, duration: 0.05, completion: Self.done($0)) }
+    }
+
+    func longPress(_ point: CGPoint, seconds: Double = 1) async throws {
+        let session = try await start()
+        try await Self.wait("long press") { DaemonAutomation.swipe(session, from: point, to: point, duration: seconds, completion: Self.done($0)) }
+    }
+
+    func swipe(from: CGPoint, to: CGPoint, duration: Double = 0.3) async throws {
+        let session = try await start()
+        try await Self.wait("swipe") { DaemonAutomation.swipe(session, from: from, to: to, duration: duration, completion: Self.done($0)) }
+    }
+
+    func type(_ text: String) async throws {
+        let session = try await start()
+        try await Self.wait("typing", seconds: 15 + Double(text.count) / 10) { DaemonAutomation.type(session, text: text, completion: Self.done($0)) }
+    }
+
+    /// 1 home, 2 volume up, 3 volume down.
+    func press(_ button: Int) async throws {
+        let session = try await start()
+        try await Self.wait("button") { DaemonAutomation.press(session, button: button, completion: Self.done($0)) }
+    }
+
+    func open(_ bundleID: String) async throws {
+        let session = try await start()
+        try await Self.wait("opening \(bundleID)") { DaemonAutomation.launch(session, bundleID: bundleID, completion: Self.done($0)) }
+    }
+
+    func screenshot() async throws -> Data {
+        let session = try await start()
+        return try await Self.wait("screenshot") { finish in
+            DaemonAutomation.screenshot(session) { png, error in
+                if let png { finish(.success(png)) } else { finish(.failure(error ?? PhoneControlError.failed("no screenshot"))) }
+            }
+        }
+    }
+
+    /// The process in front at a point, and its bundle identifier.
+    func app(at point: CGPoint) async throws -> (pid: Int32, bundleID: String) {
+        let session = try await start()
+        let pid: Int32 = try await Self.wait("element at point") { finish in
+            DaemonAutomation.process(atPoint: session, point: point) { pid, error in
+                if pid > 0 { finish(.success(pid)) } else { finish(.failure(error ?? PhoneControlError.failed("no app at that point"))) }
+            }
+        }
+        let bundleID: String = (try? await Self.wait("bundle id") { finish in
+            DaemonAutomation.bundleID(session, pid: pid) { bundleID, error in
+                if let bundleID { finish(.success(bundleID)) } else { finish(.failure(error ?? PhoneControlError.failed("no bundle id"))) }
+            }
+        }) ?? "pid \(pid)"
+        return (pid, bundleID)
+    }
+
+    /// The accessibility tree of the app with this process identifier.
+    func elements(pid: Int32) async throws -> [ScreenElement] {
+        let session = try await start()
+        let nodes: [[String: Any]] = try await Self.wait("reading the screen", seconds: 30) { finish in
+            DaemonAutomation.elements(session, pid: pid) { nodes, error in
+                if let nodes { finish(.success(nodes)) } else { finish(.failure(error ?? PhoneControlError.failed("no elements"))) }
+            }
+        }
+        return nodes.map(ScreenElement.init)
+    }
+
+    /// The app in front and everything on its screen.
+    func readScreen() async throws -> Screen {
+        let size = await MainActor.run { UIScreen.main.bounds.size }
+        let front = try await app(at: CGPoint(x: size.width / 2, y: size.height / 2))
+        return Screen(bundleID: front.bundleID, elements: try await elements(pid: front.pid), size: size)
+    }
+}

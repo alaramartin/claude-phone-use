@@ -23,6 +23,41 @@ public enum ServiceCommands {
         Tool.commands["processes"] = processes
         Tool.commands["ax-tree"] = axTree
         Tool.commands["lockdown"] = lockdown
+        Tool.commands["syslog"] = syslog
+    }
+
+    /// `syslog <seconds> <process>`: the phone's system log for a while, keeping only lines from
+    /// processes whose name contains `process`. Other lines are dropped before they are printed.
+    static func syslog(_ arguments: [String]) async {
+        await run(arguments) { target, session in
+            let rest = target.rest
+            guard rest.count >= 2, let seconds = Double(rest[0]) else {
+                RSDCommands.usage("linktool syslog <seconds> <process>")
+                return
+            }
+            let process = rest[1]
+            let name = "com.apple.syslog_relay.shim.remote"
+            guard let service = session.info.service(name) else { throw CoreDeviceError.serviceNotListed(name) }
+            let raw = try await target.dial(service.port)
+            let (stream, _) = try await ServiceCheckin.run(on: raw)
+            let deadline = Date().addingTimeInterval(seconds)
+            var pending = Data()
+            func emit(_ line: Data) {
+                guard let text = String(data: line, encoding: .utf8) ?? String(data: line, encoding: .isoLatin1) else { return }
+                guard let bracket = text.firstIndex(of: "["), let space = text[..<bracket].lastIndex(of: " ") else { return }
+                if text[text.index(after: space)..<bracket].contains(process) { print(text) }
+            }
+            while Date() < deadline {
+                let left = deadline.timeIntervalSinceNow
+                guard left > 0, let chunk = try? await withTimeout(left, "the log") { try await stream.readSome(max: 65536) }, !chunk.isEmpty else { break }
+                pending.append(chunk)
+                while let cut = pending.firstIndex(where: { $0 == 0x0A || $0 == 0x00 }) {
+                    emit(pending[pending.startIndex..<cut])
+                    pending = Data(pending[pending.index(after: cut)...])
+                }
+            }
+            stream.close()
+        }
     }
 
     /// `lockdown get <domain|-> <key|->` or `lockdown set <domain> <key> true|false|<string>`:

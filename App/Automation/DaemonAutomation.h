@@ -34,6 +34,26 @@ NS_ASSUME_NONNULL_BEGIN
 /// Brings an app to the front by bundle identifier.
 + (void)launch:(id)session bundleID:(NSString *)bundleID completion:(void (^)(NSError * _Nullable error))completion;
 
+/// The accessibility tree of one app, flattened in order. Each node has `depth`, `type`
+/// (XCUIElementType), `x` `y` `w` `h` in screen points, and `label`, `value`, `identifier`,
+/// `placeholder`, `enabled`, `focus` and `selected` where the app sets them.
++ (void)elements:(id)session pid:(int)pid completion:(void (^)(NSArray<NSDictionary<NSString *, id> *> * _Nullable nodes, NSError * _Nullable error))completion;
+
+/// The process that owns the element at a screen point, which is the app in front there.
++ (void)processAtPoint:(id)session point:(CGPoint)point completion:(void (^)(int pid, NSError * _Nullable error))completion;
+
+/// Sends the reason and stack of every Objective-C exception thrown in this process to `log`.
++ (void)logExceptions:(void (^)(NSString *line))log;
+
+/// Tries each way of asking for an element tree and logs what comes back. Blocks.
++ (void)probeSnapshot:(id)session pid:(int)pid log:(void (^)(NSString *line))log;
+
+/// Turns accessibility on in running apps so their element trees can be read.
++ (void)loadAccessibility:(id)session completion:(void (^)(NSError * _Nullable error))completion;
+
+/// The bundle identifier of a running process.
++ (void)bundleID:(id)session pid:(int)pid completion:(void (^)(NSString * _Nullable bundleID, NSError * _Nullable error))completion;
+
 @end
 
 NS_ASSUME_NONNULL_END

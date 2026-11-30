@@ -263,7 +263,96 @@ enum SelfTest {
         say("done")
     }
 
+    /// Reads this app's own screen, finds what is under a few points, then reads the home screen
+    /// page. Only labels of home screen icons are logged.
+    static func read() async {
+        let control = PhoneControl.shared
+        await MainActor.run { KeepAwake.shared.setOn(true) }
+        do {
+            _ = try await control.start()
+            say("read: session open, Automation Mode on")
+            for line in await control.log where !line.hasPrefix("frameworks") { say("read log: " + line) }
+        } catch {
+            say("read: \(error)")
+            for line in await control.log { say("read log: " + line) }
+            say("done")
+            return
+        }
+        let size = await MainActor.run { UIScreen.main.bounds.size }
+        do {
+            let started = Date()
+            let own = try await control.elements(pid: getpid())
+            let screen = Screen(bundleID: "dev.alara.phoneuse", elements: own, size: size)
+            say("read own screen: \(own.count) elements, \(screen.visible.count) shown, \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
+            for line in screen.description.split(separator: "\n") { say("read own: " + line) }
+            for point in [CGPoint(x: size.width / 2, y: size.height / 2), CGPoint(x: size.width / 2, y: 120), CGPoint(x: size.width / 2, y: size.height - 120)] {
+                let hit = screen.element(at: point)
+                say("read under \(Int(point.x)),\(Int(point.y)): " + (hit.map { "\($0.typeName) \"\($0.text)\" at \(Int($0.frame.minX)),\(Int($0.frame.minY)) \(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "nothing"))
+            }
+        } catch {
+            say("read own screen: \(error)")
+        }
+        do {
+            let front = try await control.app(at: CGPoint(x: size.width / 2, y: size.height / 2))
+            say("read front app: \(front.bundleID) pid \(front.pid), own pid \(getpid())")
+        } catch {
+            say("read front app: \(error)")
+        }
+        do {
+            try await control.press(1)
+            try? await Task.sleep(for: .seconds(1.5))
+            let front = try await control.app(at: CGPoint(x: size.width / 2, y: size.height / 2))
+            say("read home front app: \(front.bundleID) pid \(front.pid)")
+            let started = Date()
+            let home = Screen(bundleID: front.bundleID, elements: try await control.elements(pid: front.pid), size: size)
+            say("read home screen: \(home.elements.count) elements, \(home.visible.count) shown, \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
+            let icons = home.visible.filter { $0.typeName == "icon" }
+            say("read home icons: " + icons.map { "\"\($0.label ?? "")\" at \(Int($0.frame.midX)),\(Int($0.frame.midY))" }.joined(separator: "; "))
+            say("read home kinds: " + Dictionary(grouping: home.visible, by: \.typeName).map { "\($0.key) \($0.value.count)" }.sorted().joined(separator: ", "))
+            if let mine = home.find("Claude Phone").first {
+                say("read found Claude Phone icon at \(Int(mine.center.x)),\(Int(mine.center.y)); tapping it")
+                try await control.tap(mine.center)
+                try? await Task.sleep(for: .seconds(1.5))
+                let back = try await control.app(at: CGPoint(x: size.width / 2, y: size.height / 2))
+                say("read after tapping the icon: \(back.bundleID)")
+            } else {
+                try await control.open("dev.alara.phoneuse")
+                say("read: no Claude Phone icon found, opened it by bundle id")
+            }
+        } catch {
+            say("read home: \(error)")
+            try? await control.open("dev.alara.phoneuse")
+        }
+        say("done")
+    }
+
+    static func probe() async {
+        await MainActor.run { KeepAwake.shared.setOn(true) }
+        DaemonAutomation.logExceptions { say("probe " + $0) }
+        do {
+            let session = try await PhoneControl.shared.start()
+            for line in await PhoneControl.shared.log where !line.hasPrefix("frameworks") { say("probe log: " + line) }
+            await withCheckedContinuation { continuation in
+                DispatchQueue.global().async {
+                    DaemonAutomation.probeSnapshot(session, pid: getpid()) { say("probe " + $0) }
+                    continuation.resume()
+                }
+            }
+        } catch {
+            say("probe: \(error)")
+        }
+        say("done")
+    }
+
     static func run() async {
+        if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "probe" {
+            await probe()
+            return
+        }
+        if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "read" {
+            await read()
+            return
+        }
         if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "lockdown" {
             lockdown()
             say("done")
