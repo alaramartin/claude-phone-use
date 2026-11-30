@@ -53,6 +53,9 @@ protocol AgentBrain {
 struct Agent {
     var control = PhoneControl.shared
     var maxSteps = 40
+    /// When set, the agent works only in these apps. If another app comes to the front, it goes
+    /// home without reading that app and stops.
+    var onlyApps: Set<String>? = nil
 
     func run(goal: String, brain: AgentBrain, onStep: (AgentStep) async -> Void = { _ in }) async -> [AgentStep] {
         var history: [AgentStep] = []
@@ -64,7 +67,7 @@ struct Agent {
                 screen = unchanged
             } else {
                 do {
-                    screen = try await control.readScreen()
+                    screen = try await control.readScreen(only: onlyApps)
                 } catch {
                     let step = AgentStep(screen: Screen(bundleID: "", elements: [], size: .zero), action: .fail("could not read the screen: \(error)"))
                     history.append(step)
@@ -72,7 +75,20 @@ struct Agent {
                     return history
                 }
             }
-            let action = await brain.next(goal: goal, screen: screen, history: history)
+            if let onlyApps, !onlyApps.contains(screen.bundleID) {
+                try? await perform(.home)
+                let step = AgentStep(screen: screen, action: .fail("\(screen.bundleID) came to the front, which this run stays out of; went home"))
+                history.append(step)
+                await onStep(step)
+                return history
+            }
+            var action = await brain.next(goal: goal, screen: screen, history: history)
+            // The same action twice already, on the same screen, means it isn't getting anywhere.
+            let acted = history.filter { $0.action != .wait(0) }.suffix(2)
+            if !action.isFinal, action != .wait(0), acted.count == 2,
+                acted.allSatisfy({ $0.action == action && Self.looks($0.screen) == Self.looks(screen) }) {
+                action = .fail("the same step did nothing three times: \(action)")
+            }
             // A wait of zero changes nothing on screen, so the next decision reuses this read.
             unchanged = action == .wait(0) ? screen : nil
             var step = AgentStep(screen: screen, action: action)
@@ -96,6 +112,11 @@ struct Agent {
         history.append(step)
         await onStep(step)
         return history
+    }
+
+    /// What a screen shows, to tell whether an action changed it.
+    static func looks(_ screen: Screen) -> String {
+        screen.bundleID + "|" + screen.visible.map { "\($0.typeName) \($0.text)" }.joined(separator: "|")
     }
 
     func perform(_ action: AgentAction) async throws {
@@ -126,6 +147,10 @@ struct Agent {
 /// Try the card". It knows open, tap, long press, type, scroll, swipe, go home, go back and wait.
 struct ScriptedBrain: AgentBrain {
     static let springBoard = "com.apple.springboard"
+    /// Search pulled down from the home screen runs as its own app.
+    static let search = "com.apple.Spotlight"
+    /// Steps given one by one, used in place of splitting the goal.
+    var steps: [String]? = nil
 
     static func steps(of goal: String) -> [String] {
         goal.replacingOccurrences(of: ",", with: " then ")
@@ -147,7 +172,7 @@ struct ScriptedBrain: AgentBrain {
     }
 
     func next(goal: String, screen: Screen, history: [AgentStep]) async -> AgentAction {
-        let steps = Self.steps(of: goal)
+        let steps = self.steps ?? Self.steps(of: goal)
         let (index, tries) = current(history)
         guard index < steps.count else { return .done("all \(steps.count) steps finished") }
         let step = steps[index]
@@ -167,7 +192,7 @@ struct ScriptedBrain: AgentBrain {
         // A step that already acted once is finished, except open, which checks for the app.
         let finished = AgentAction.wait(0)
 
-        if words == "go home" || words == "home" {
+        if ["go home", "home", "go to the home screen", "go to home screen", "open the home screen", "open home screen"].contains(words) {
             return tries.isEmpty ? .home : finished
         }
         if words == "go back" || words == "back" {
@@ -184,9 +209,11 @@ struct ScriptedBrain: AgentBrain {
             if !tries.isEmpty { return finished }
             let top = CGPoint(x: middle.x, y: size.height * 0.3), bottom = CGPoint(x: middle.x, y: size.height * 0.7)
             let left = CGPoint(x: size.width * 0.15, y: middle.y), right = CGPoint(x: size.width * 0.85, y: middle.y)
-            switch direction.lowercased() {
-            case "down": return .swipe(from: bottom, to: top, what: "down")
-            case "up": return .swipe(from: top, to: bottom, what: "up")
+            let said = direction.lowercased().split { !$0.isLetter }.map(String.init)
+            let way = said.first { ["down", "up", "left", "right", "top", "bottom"].contains($0) } ?? direction.lowercased()
+            switch way {
+            case "down", "bottom": return .swipe(from: bottom, to: top, what: "down")
+            case "up", "top": return .swipe(from: top, to: bottom, what: "up")
             case "left": return .swipe(from: right, to: left, what: "left")
             case "right": return .swipe(from: left, to: right, what: "right")
             default: return .fail("don't know how to scroll \(direction)")
@@ -203,7 +230,12 @@ struct ScriptedBrain: AgentBrain {
         if let name = rest(after: ["tap", "press", "click", "select", "choose"]) {
             if tries.contains(where: { if case .tap = $0.action { return true } else { return false } }) { return finished }
             let wanted = unquote(name)
-            if let target = screen.find(wanted).first { return .tap(target.center, what: "\"\(target.text)\"") }
+            // A name of one or two characters, or a number, has to match whole.
+            let short = wanted.count <= 2 || Double(wanted) != nil
+            let found = screen.find(wanted).filter { !short || $0.text.lowercased() == wanted.lowercased() || $0.label?.lowercased() == wanted.lowercased() }
+            if let target = found.first { return .tap(target.center, what: "\"\(target.text)\"") }
+            // Scrolling the home screen opens search, so there it gives up instead.
+            if screen.bundleID == Self.springBoard { return .fail("can't see \"\(wanted)\" on the home screen") }
             let scrolls = tries.filter { if case .swipe = $0.action { return true } else { return false } }.count
             if scrolls < 3 { return .swipe(from: CGPoint(x: middle.x, y: size.height * 0.7), to: CGPoint(x: middle.x, y: size.height * 0.3), what: "down to look for \"\(wanted)\"") }
             return .fail("can't find \"\(wanted)\" on screen")
@@ -214,27 +246,47 @@ struct ScriptedBrain: AgentBrain {
         return .fail("don't know how to \"\(step)\"")
     }
 
-    /// Opens an app the way a person does: from its home screen icon, paging through the home
-    /// screen to find it.
+    /// Opens an app the way a person does: its icon when it is on the home screen page in view,
+    /// otherwise by searching for it from the home screen. It never pages through the home screen.
     private func open(_ name: String, screen: Screen, tries: [AgentStep]) -> AgentAction {
         let size = screen.size
+        let wanted = name.lowercased()
         let appLabel = screen.elements.first { $0.typeName == "application" }?.label?.lowercased()
-        if screen.bundleID != Self.springBoard {
-            let tapped = tries.contains { if case .tap = $0.action { return true } else { return false } }
-            if tapped || appLabel == name.lowercased() { return .wait(0) }
+        func did(_ test: (AgentAction) -> Bool) -> Bool { tries.contains { test($0.action) } }
+        let tapped = did { if case .tap = $0 { return true } else { return false } }
+        let typed = did { if case .type = $0 { return true } else { return false } }
+        let swiped = did { if case .swipe = $0 { return true } else { return false } }
+        // A bundle ID opens straight away.
+        if name.contains("."), !name.contains(" ") {
+            if screen.bundleID == name { return .wait(0) }
+            return tries.isEmpty ? .open(bundleID: name) : .fail("\(name) didn't open")
+        }
+        if screen.bundleID != Self.springBoard, screen.bundleID != Self.search {
+            if tapped || appLabel == wanted { return .wait(0) }
             return tries.count < 2 ? .home : .fail("couldn't get to the home screen")
         }
-        let icons = screen.visible.filter { $0.typeName == "icon" }
-        if let icon = icons.first(where: { $0.label?.lowercased() == name.lowercased() }) ?? icons.first(where: { $0.label?.lowercased().contains(name.lowercased()) == true }) {
+        func named(_ elements: [ScreenElement]) -> ScreenElement? {
+            elements.first { $0.label?.lowercased() == wanted } ?? elements.first { $0.label?.lowercased().contains(wanted) == true }
+        }
+        let fields = screen.visible.filter { $0.typeName == "searchfield" || $0.typeName == "textfield" }
+        if fields.isEmpty, !swiped, let icon = named(screen.visible.filter { $0.typeName == "icon" }) {
             return .tap(icon.center, what: "the \(icon.label ?? name) icon")
         }
-        let pages = tries.filter { if case .swipe = $0.action { return true } else { return false } }.count
-        if screen.find("App Library").contains(where: { $0.typeName == "searchfield" || $0.typeName == "textfield" }) {
-            return .fail("no \(name) icon on the home screen pages or in the App Library")
+        if typed {
+            let afterTyping = tries.drop { if case .type = $0.action { return false } else { return true } }.dropFirst()
+            let tappedResult = afterTyping.contains { if case .tap = $0.action { return true } else { return false } }
+            let results = screen.visible.filter { $0.isActionable && $0.typeName != "searchfield" && $0.typeName != "textfield" && $0.typeName != "key" }
+            if !tappedResult, let hit = named(results) { return .tap(hit.center, what: "\(hit.label ?? name) in search") }
+            return tappedResult ? .fail("\(name) didn't open from search") : .fail("search shows no app called \(name)")
         }
-        if pages < 8 {
-            return .swipe(from: CGPoint(x: size.width * 0.85, y: size.height * 0.5), to: CGPoint(x: size.width * 0.15, y: size.height * 0.5), what: "to the next home screen page")
+        if let field = fields.first {
+            if field.focused { return .type(name) }
+            if !tapped { return .tap(field.center, what: "the search field") }
+            return .type(name)
         }
-        return .fail("no \(name) icon on the home screen")
+        if !swiped {
+            return .swipe(from: CGPoint(x: size.width / 2, y: size.height * 0.35), to: CGPoint(x: size.width / 2, y: size.height * 0.65), what: "down to search the home screen")
+        }
+        return .fail("couldn't open search on the home screen")
     }
 }

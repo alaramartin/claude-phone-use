@@ -10,6 +10,8 @@ final class DoItRunner {
     static let shared = DoItRunner()
 
     private(set) var isRunning = false
+    /// Limits the apps a request may work in, for tests.
+    var onlyApps: Set<String>?
     private var sleepTimer: Task<Void, Never>?
 
     func start() {
@@ -57,9 +59,9 @@ final class DoItRunner {
             // The card closes as it hands over; give the app behind it a moment to settle.
             try? await Task.sleep(for: .seconds(0.8))
         }
-        let brain = ModelBrain(answer: request.answer, log: { Lab.log("do it: \($0)") })
+        let brain = PlanBrain(answer: request.answer, log: { Lab.log("do it: \($0)") })
         let started = Date()
-        let steps = await Agent(maxSteps: 30).run(goal: request.question, brain: brain) { step in
+        let steps = await Agent(maxSteps: 30, onlyApps: onlyApps).run(goal: request.question, brain: brain) { step in
             if case .wait(0) = step.action { return }
             Lab.log("do it: on \(step.screen.bundleID): \(step.action)" + (step.error.map { ", failed: \($0)" } ?? ""))
         }

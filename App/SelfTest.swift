@@ -353,9 +353,15 @@ enum SelfTest {
         say("agent goal: \(goal)")
         say("agent developer disk mounted: \(PhoneControl.developerDiskMounted), a path that is not there reads as there: \(FileManager.default.fileExists(atPath: "/System/Developer/Library/Frameworks/NoSuch.framework/NoSuch"))")
         let started = Date()
-        let brain: AgentBrain = ProcessInfo.processInfo.environment["PHONEUSE_AGENT_BRAIN"] == "model"
-            ? ModelBrain(log: { say("agent " + $0) }) : ScriptedBrain()
-        let steps = await Agent().run(goal: goal, brain: brain) { step in
+        let kind = ProcessInfo.processInfo.environment["PHONEUSE_AGENT_BRAIN"]
+        let brain: AgentBrain
+        switch kind {
+        case "model": brain = ModelBrain(log: { say("agent " + $0) })
+        case "plan": brain = PlanBrain(log: { say("agent " + $0) })
+        default: brain = ScriptedBrain()
+        }
+        let only: Set<String> = [Bundle.main.bundleIdentifier ?? "dev.alara.phoneuse", ScriptedBrain.springBoard]
+        let steps = await Agent(maxSteps: 12, onlyApps: only).run(goal: goal, brain: brain) { step in
             let timing = String(format: " [read %.2f s, act %.2f s]", step.readSeconds, step.actSeconds)
             say("agent on \(step.screen.bundleID) (\(step.screen.visible.count) shown): \(step.action)" + timing + (step.error.map { ", failed: \($0)" } ?? ""))
         }
@@ -386,7 +392,28 @@ enum SelfTest {
         say("done")
     }
 
+    /// Hands the app a "Do it" request the way the card does, from `PHONEUSE_DOIT_QUESTION` and
+    /// `PHONEUSE_DOIT_ANSWER`, and waits for the app to carry it out. The run stays in this app
+    /// and the home screen.
+    static func doIt() async {
+        let env = ProcessInfo.processInfo.environment
+        let request = DoIt.Request(question: env["PHONEUSE_DOIT_QUESTION"] ?? "Go to the home screen", answer: env["PHONEUSE_DOIT_ANSWER"] ?? "", created: Date())
+        await MainActor.run { DoItRunner.shared.onlyApps = [Bundle.main.bundleIdentifier ?? "dev.alara.phoneuse", ScriptedBrain.springBoard] }
+        say("do it: put with status \(DoIt.put(request))")
+        DoIt.post(DoIt.waiting)
+        try? await Task.sleep(for: .seconds(1))
+        for _ in 0..<120 {
+            if await MainActor.run(body: { !DoItRunner.shared.isRunning }) { break }
+            try? await Task.sleep(for: .seconds(1))
+        }
+        say("done")
+    }
+
     static func run() async {
+        if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "doit" {
+            await doIt()
+            return
+        }
         if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "homeshot" {
             await homeShot()
             return

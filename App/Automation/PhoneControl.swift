@@ -170,9 +170,12 @@ actor PhoneControl {
     }
 
     /// The app in front and everything on its screen.
-    func readScreen() async throws -> Screen {
+    /// Reads the app in front. With `only`, an app outside that set isn't read: the screen comes
+    /// back with its bundle ID and no elements.
+    func readScreen(only: Set<String>? = nil) async throws -> Screen {
         let size = await MainActor.run { UIScreen.main.bounds.size }
         let front = try await app(at: CGPoint(x: size.width / 2, y: size.height / 2))
+        if let only, !only.contains(front.bundleID) { return Screen(bundleID: front.bundleID, elements: [], size: size) }
         return Screen(bundleID: front.bundleID, elements: try await elements(pid: front.pid), size: size)
     }
 }
