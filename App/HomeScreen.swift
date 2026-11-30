@@ -29,6 +29,7 @@ struct HomeScreen: View {
     @State private var trying = false
     @State private var probing = false
     @State private var linking = false
+    @State private var signingIn = false
 
     var body: some View {
         ScrollView {
@@ -85,6 +86,20 @@ struct HomeScreen: View {
                 .padding(.top, 8)
             stepList(keyboardSteps)
                 .padding(.top, 14)
+
+            Text("Your Claude account")
+                .font(.system(size: 20, weight: .semibold))
+                .padding(.top, 26)
+            Text("Signed in, the card is your claude.ai chat, with the screenshot attached to the first message. Signed out, Apple's on-device model answers.")
+                .font(.system(size: 15))
+                .foregroundStyle(Self.ink.opacity(0.75))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 8)
+            Button("Sign in to Claude") { signingIn = true }
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Self.orange)
+                .padding(.top, 12)
+                .fullScreenCover(isPresented: $signingIn) { ClaudeSignInScreen() }
 
             Button("Developer services test") { probing = true }
                 .font(.system(size: 15, weight: .semibold))

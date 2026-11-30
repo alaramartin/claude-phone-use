@@ -4,8 +4,10 @@ import UserNotificationsUI
 
 /// The chat card. iOS shows it inside an expanded notification, over whatever
 /// app is in front: the character and a text field with the keyboard at the
-/// top, and the conversation under them, newest at the bottom. The answers are
-/// worked out here, from the screenshot that came with the notification.
+/// top, and the conversation under them, newest at the bottom. When Alara is
+/// signed in to claude.ai, the conversation is her claude.ai chat, with the
+/// screenshot attached to the first message (`ClaudePage`). Otherwise Apple's
+/// on-device model answers here from the screenshot's text (`Brain`).
 final class ChatViewController: UIViewController, UNNotificationContentExtension, UITextFieldDelegate {
     private let character = CharacterView(frame: .zero)
     private let field = UITextField()
@@ -20,6 +22,19 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     /// The card's tallest. On a 402 x 874 phone with the keyboard up this
     /// leaves the card clear of the keyboard.
     private let maximumHeight: CGFloat = 360
+
+    /// Where this card's questions go, picked at the first question.
+    private enum Route { case claude, device }
+    private var route: Route?
+    private let page = ClaudePage()
+    private var screenshot: URL?
+    /// Attaching the screenshot to claude.ai's composer, started once the
+    /// page is ready.
+    private var attaching: Task<Void, Never>?
+    /// Actions picked for claude.ai's answers, by answer index.
+    private var webActions: [Int: AnswerAction] = [:]
+    private var webHeight: CGFloat = 0
+    private var claudeAnswers = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -47,6 +62,11 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         field.returnKeyType = .send
         field.delegate = self
         view.addSubview(field)
+
+        page.webView.isHidden = true
+        view.addSubview(page.webView)
+        connectPage()
+        page.load()
 
         preferredContentSize = CGSize(width: view.bounds.width, height: header)
     }
@@ -79,6 +99,8 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     func didReceive(_ notification: UNNotification) {
         let content = notification.request.content
         let screenshot = content.attachments.first { $0.identifier == "screen" }?.url
+        self.screenshot = screenshot
+        attachWhenReady()
         let askID = content.userInfo[ScreenDrop.askIDKey] as? String
         let brain = Brain(askID: askID, imageURL: screenshot, log: { NSLog("PhoneUseChat %@", $0) })
         self.brain = brain
@@ -104,6 +126,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         character.frame = CGRect(x: 14, y: 10, width: 44, height: 44)
         field.frame = CGRect(x: 68, y: 13, width: width - 82, height: 38)
         thread.frame = CGRect(x: 0, y: header, width: width, height: max(0, view.bounds.height - header))
+        page.webView.frame = thread.frame
         layoutThread(width: width)
     }
 
@@ -138,10 +161,43 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         let question = (textField.text ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !answering else { return false }
         textField.text = ""
-        let entry = addEntry(question)
+        switch route {
+        case .claude:
+            askClaude(question)
+        case .device:
+            askDevice(question)
+        case nil:
+            pickRoute(for: question)
+        }
+        return false
+    }
+
+    /// Sends the first question to claude.ai when the page is ready for it,
+    /// and to the on-device model when it isn't, waiting while it loads.
+    private func pickRoute(for question: String) {
+        answering = true
+        let waiting: UILabel? = page.state == .loading ? addEntry(question) : nil
+        if let waiting { show("…", in: waiting) }
+        Task { @MainActor in
+            let state = await page.settled()
+            NSLog("PhoneUseChat first question goes to %@", state == .ready ? "claude.ai" : "the on-device model (\(state))")
+            answering = false
+            if state == .ready {
+                route = .claude
+                if waiting != nil { clearThread() }
+                askClaude(question)
+            } else {
+                route = .device
+                askDevice(question, in: waiting)
+            }
+        }
+    }
+
+    private func askDevice(_ question: String, in waiting: UILabel? = nil) {
+        let entry = waiting ?? addEntry(question)
         guard let brain else {
             show("I didn't get a picture of the screen. Close this and try again.", in: entry)
-            return false
+            return
         }
         show("…", in: entry)
         picking?.cancel()
@@ -167,7 +223,126 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
                 self.pickAction(question: question, answer: answer.text, brain: brain, in: entry)
             }
         }
-        return false
+    }
+
+    // MARK: claude.ai
+
+    private func connectPage() {
+        page.onState = { [weak self] state in
+            NSLog("PhoneUseChat claude.ai is %@", "\(state)")
+            guard let self else { return }
+            if state == .ready { self.attachWhenReady() }
+        }
+        page.onHeight = { [weak self] height in
+            guard let self, self.route == .claude else { return }
+            self.webHeight = height
+            self.fitCard()
+        }
+        page.onAnswer = { [weak self] index, question, text in
+            guard let self else { return }
+            self.answering = false
+            self.claudeAnswers += 1
+            let status = Draft.put(text)
+            NSLog("PhoneUseChat claude.ai answer %d finished, %d characters, kept for the keyboard with status %d", index, text.count, status)
+            self.pickWebAction(question: question, answer: text, index: index)
+        }
+        page.onFailed = { [weak self] index, why in
+            NSLog("PhoneUseChat claude.ai gave no answer to %d: %@", index, why)
+            self?.answering = false
+        }
+        page.onCopy = { _, text in
+            UIPasteboard.general.string = text
+            NSLog("PhoneUseChat copied %d characters of claude.ai's answer", text.count)
+        }
+        page.onAction = { [weak self] index in
+            guard let self, let action = self.webActions[index] else { return }
+            Task { @MainActor in
+                if let done = await ActionRunner.run(action, from: self) { self.page.setAction(done, at: index) }
+            }
+        }
+        page.onOpen = { [weak self] url in
+            guard let self else { return }
+            Task { @MainActor in _ = await ActionRunner.run(.link(url), from: self) }
+        }
+    }
+
+    /// Attaches the screenshot to claude.ai's composer once the page is ready
+    /// and the screenshot is here, so it uploads while Alara types.
+    private func attachWhenReady() {
+        guard attaching == nil, page.state == .ready, let screenshot else { return }
+        attaching = Task { @MainActor in
+            let started = Date()
+            guard let image = Self.jpeg(from: screenshot) else {
+                NSLog("PhoneUseChat screenshot could not be read for claude.ai")
+                return
+            }
+            let result = await page.attach(image, name: "screen.jpg", type: "image/jpeg")
+            NSLog("PhoneUseChat screenshot attached to claude.ai: %@ (%@), %d bytes, %.2f s",
+                result.ok ? "yes" : "no", result.detail, image.count, Date().timeIntervalSince(started))
+        }
+    }
+
+    private static func jpeg(from url: URL) -> Data? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url), let image = UIImage(data: data) else { return nil }
+        return image.jpegData(compressionQuality: 0.85)
+    }
+
+    private func askClaude(_ question: String) {
+        answering = true
+        page.webView.isHidden = false
+        thread.isHidden = true
+        picking?.cancel()
+        picking = nil
+        let started = Date()
+        Task { @MainActor in
+            await attaching?.value
+            if let why = await page.ask(question) {
+                NSLog("PhoneUseChat claude.ai didn't take the question: %@", why)
+                answering = false
+                if claudeAnswers == 0 {
+                    route = .device
+                    page.webView.isHidden = true
+                    thread.isHidden = false
+                    askDevice(question)
+                }
+                return
+            }
+            NSLog("PhoneUseChat question sent to claude.ai in %.2f s", Date().timeIntervalSince(started))
+        }
+    }
+
+    private func pickWebAction(question: String, answer: String, index: Int) {
+        guard let brain else { return }
+        picking = Task { @MainActor [weak self] in
+            let screenText: String
+            switch await brain.readScreen() {
+            case .handed(let text, _), .recognized(let text, _): screenText = text
+            case .noPicture, .failed: screenText = ""
+            }
+            let action = await ActionPicker.pick(question: question, answer: answer, screenText: screenText)
+            NSLog("PhoneUseChat action %@ picked for claude.ai's answer", action?.label ?? "none")
+            guard let self, !Task.isCancelled, let action else { return }
+            self.webActions[index] = action
+            self.page.setAction(action.label, at: index)
+        }
+    }
+
+    /// Sizes the card to claude.ai's thread, up to its tallest.
+    private func fitCard() {
+        let width = view.bounds.width
+        let height = min(header + webHeight, maximumHeight)
+        preferredContentSize = CGSize(width: width, height: height)
+        view.setNeedsLayout()
+    }
+
+    private func clearThread() {
+        for entry in entries {
+            [entry.question, entry.answer, entry.copy, entry.act].forEach { $0.removeFromSuperview() }
+        }
+        entries = []
+        layoutThread(width: view.bounds.width)
     }
 
     private func addEntry(_ question: String) -> UILabel {
