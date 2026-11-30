@@ -1,6 +1,6 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
-import { ClaudeTap, FPS, inControl, mix, ramp, settle, Touch, typed } from "../lib";
+import { ClaudeTap, FPS, inControl, mix, ramp, settle, Touch, typed, SLOW } from "../lib";
 import { IPhone } from "../Phones";
 import { Cue, keyCues, Look, LOOKS, Outro, Sounds, Stage } from "../Stage";
 import { Banner, Card, Entry, HomeScreen, Keyboard, SETTINGS_ICON, SF, StatusBar, W, H } from "./Parts";
@@ -219,14 +219,14 @@ export const iosCues = (): Cue[] => [
 
 export const IOSDemo: React.FC<{ look: Look; at?: number }> = ({ look, at }) => {
   const frame = useCurrentFrame();
-  const t = at ?? frame / FPS;
+  const t = at ?? frame / FPS / SLOW;
   const control = inControl(t, [[T.dismiss, T.healthPush + 0.7]]);
   return (
     <Stage look={look} control={control} t={t} font={SF}>
       <IPhone dark={LOOKS[look].dark}>
         <IOSScreen t={t} />
       </IPhone>
-      {at === undefined && <Sounds cues={iosCues()} />}
+      {at === undefined && <Sounds cues={iosCues().map((c) => ({ ...c, t: c.t * SLOW }))} />}
     </Stage>
   );
 };

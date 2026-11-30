@@ -3,6 +3,9 @@ import { Easing, interpolate } from "remotion";
 
 export const FPS = 30;
 
+/** How much slower than the scripted timings the videos play. */
+export const SLOW = 1.5;
+
 /** 0 to 1 over [a, b] seconds, eased in and out. */
 export const ramp = (t: number, a: number, b: number, easing = Easing.bezier(0.4, 0, 0.2, 1)) =>
   interpolate(t, [a, b], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing });

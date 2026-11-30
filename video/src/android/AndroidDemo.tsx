@@ -1,7 +1,7 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
 import { loadFont } from "@remotion/google-fonts/Roboto";
-import { ClaudeTap, CREAM, FPS, inControl, Mascot, mix, ORANGE, ramp, settle, Touch, typed } from "../lib";
+import { ClaudeTap, CREAM, FPS, inControl, Mascot, mix, ORANGE, ramp, settle, Touch, typed, SLOW } from "../lib";
 import { Pixel } from "../Phones";
 import { Cue, keyCues, Look, LOOKS, Outro, Sounds, Stage } from "../Stage";
 
@@ -420,7 +420,7 @@ export const androidCues = (): Cue[] => [
 
 export const AndroidDemo: React.FC<{ look: Look; at?: number }> = ({ look, at }) => {
   const frame = useCurrentFrame();
-  const t = at ?? frame / FPS;
+  const t = at ?? frame / FPS / SLOW;
   const control = inControl(t, [
     [T.enter1 + 0.05, T.filled + 0.45],
     [T.enter2 + 0.05, T.sent + 0.45],
@@ -430,7 +430,7 @@ export const AndroidDemo: React.FC<{ look: Look; at?: number }> = ({ look, at })
       <Pixel dark={LOOKS[look].dark}>
         <AndroidScreen t={t} />
       </Pixel>
-      {at === undefined && <Sounds cues={androidCues()} />}
+      {at === undefined && <Sounds cues={androidCues().map((c) => ({ ...c, t: c.t * SLOW }))} />}
     </Stage>
   );
 };
