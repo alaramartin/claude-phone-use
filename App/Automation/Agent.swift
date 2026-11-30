@@ -89,10 +89,12 @@ struct Agent {
             var action = await decide(goal: goal, brain: brain, screen: screen, history: history)
             // A tap aimed at a screen that may still be moving goes ahead once the element under
             // the point is where the read had it; otherwise the screen is read and decided again.
-            if let previous, Self.moves(previous.action) {
+            // A screen read more than a second ago, such as one kept while a plan was written,
+            // counts as moving too.
+            if let previous, Self.moves(previous.action) || Date().timeIntervalSince(screen.read) > 1 {
                 for _ in 0..<3 {
                     guard let point = Self.point(of: action) else { break }
-                    if await isSteady(screen, at: point) { break }
+                    if Date().timeIntervalSince(screen.read) <= 1, await isSteady(screen, at: point) { break }
                     try? await Task.sleep(for: .seconds(0.3))
                     let started = Date()
                     guard let again = try? await control.readScreen(only: onlyApps) else { break }
@@ -347,10 +349,21 @@ struct ScriptedBrain: AgentBrain {
             }
         }
         if let text = rest(after: ["type", "write", "enter"]) {
-            if !tries.isEmpty { return finished }
-            // Typing goes to whatever has focus, so it needs a text field that has it.
+            if tries.contains(where: { if case .type = $0.action { return true } else { return false } }) { return finished }
+            // Typing goes to whatever has focus, so it needs a text field that has it. A field
+            // just tapped takes a moment to get focus, so it is waited for, up to 1.5 s.
             let fields: Set<String> = ["textfield", "securefield", "searchfield", "textview"]
-            guard screen.visible.contains(where: { $0.focused && fields.contains($0.typeName) }) else {
+            // Apps don't always mark the field, and keys showing mean one has focus.
+            let ready = screen.visible.contains { $0.focused && fields.contains($0.typeName) }
+                || (screen.keyboardUp && screen.visible.contains { fields.contains($0.typeName) })
+            // Text left in the field from before is cleared first, so the typing replaces it.
+            if ready, !tries.contains(where: { if case .tap(_, let what) = $0.action { return what.hasPrefix("clear") } else { return false } }),
+                screen.visible.contains(where: { fields.contains($0.typeName) && !($0.value ?? "").trimmingCharacters(in: .whitespaces).isEmpty && $0.value != $0.placeholder }),
+                let clear = screen.visible.first(where: { $0.isActionable && ["clear text", "clear"].contains($0.text.lowercased()) }) {
+                return .tap(clear.center, what: "clear the field before typing")
+            }
+            guard ready else {
+                if tries.count < 3 { return .wait(0.5) }
                 return .fail("no text field is ready to type \"\(unquote(text))\" into")
             }
             return .type(unquote(text))
@@ -381,7 +394,15 @@ struct ScriptedBrain: AgentBrain {
             let short = wanted.count <= 2 || Double(wanted) != nil
             let lower = wanted.lowercased()
             let found = screen.find(wanted).filter { !ruledOut($0) }
-            let exact = found.filter { $0.text.lowercased() == lower || $0.label?.lowercased() == lower }
+            var exact = found.filter { $0.text.lowercased() == lower || $0.label?.lowercased() == lower }
+            // When the next step types, the tap is for a text field: "tap Search" in Settings is
+            // the search field, not the row that opens Search settings.
+            let fields: Set<String> = ["searchfield", "textfield", "securefield", "textview"]
+            if index + 1 < steps.count, steps[index + 1].lowercased().hasPrefix("type ") {
+                let field = exact.first { fields.contains($0.typeName) } ?? found.first { fields.contains($0.typeName) }
+                    ?? (lower.hasPrefix("search") ? screen.visible.first { $0.typeName == "searchfield" && !ruledOut($0) } : nil)
+                if let field { exact = [field] }
+            }
             // Words that only appear inside a longer label are a fallback, used once scrolling
             // hasn't turned up the words on their own.
             var partial = short ? [] : found.filter { $0.isActionable }
@@ -401,8 +422,9 @@ struct ScriptedBrain: AgentBrain {
             let nudges = tries.filter { if case .swipe(_, _, let what) = $0.action { return what.hasPrefix("nudge") } else { return false } }.count
             let bars = screen.visible.filter { ["toolbar", "tabbar"].contains($0.typeName) && $0.frame.minY > size.height / 2 }
             let floor = min(bars.map(\.frame.minY).min() ?? size.height, size.height - 100)
+            // Text fields near the bottom float over the page themselves.
             func hidden(_ element: ScreenElement) -> Bool {
-                element.center.y > floor && !bars.contains { $0.frame.contains(element.center) && $0.frame.height < 120 && element.frame.height < $0.frame.height }
+                !fields.contains(element.typeName) && element.center.y > floor && !bars.contains { $0.frame.contains(element.center) && $0.frame.height < 120 && element.frame.height < $0.frame.height }
             }
             if let target = exact.first(where: { $0.isActionable }) {
                 if hidden(target), nudges < 2 {

@@ -59,6 +59,8 @@ struct Screen {
     var bundleID: String
     var elements: [ScreenElement]
     var size: CGSize
+    /// When it was read.
+    var read = Date()
 
     /// Only what is on screen and has something to say or do.
     var visible: [ScreenElement] {
