@@ -86,7 +86,11 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             let shared = await ClaudeAccount.restore(into: store)
             let own = ClaudeAccount.hasSession(await store.allCookies())
             NSLog("PhoneUseChat claude.ai session: shared %@, card's own %@", shared ? "yes" : "no", own ? "yes" : "no")
-            guard shared || own else {
+            var test = false
+            #if DEBUG
+            test = ClaudeAccount.testPage != nil
+            #endif
+            guard shared || own || test else {
                 state = .unavailable("not signed in")
                 return
             }
@@ -129,7 +133,10 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             let result = try await webView.callAsyncJavaScript(
                 "return await window.__card.ask(text)", arguments: ["text": question], in: nil, contentWorld: world)
             let reply = result as? [String: Any] ?? [:]
-            if reply["ok"] as? Bool == true { return nil }
+            if reply["ok"] as? Bool == true {
+                NSLog("PhoneUseChat question typed into claude.ai by %@", reply["how"] as? String ?? "")
+                return nil
+            }
             return reply["why"] as? String ?? "no reply"
         } catch {
             return "script error: \(error.localizedDescription)"
@@ -201,7 +208,7 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     ) {
         guard let url = action.request.url, let host = url.host else { return decisionHandler(.allow) }
         let mainFrame = action.targetFrame?.isMainFrame ?? true
-        if !mainFrame || ClaudeAccount.isClaude(host) || action.navigationType == .other {
+        if !mainFrame || ClaudeAccount.isClaude(host) || host == ClaudeAccount.home.host || action.navigationType == .other {
             return decisionHandler(.allow)
         }
         NSLog("PhoneUseChat page wanted to leave for %@", host)

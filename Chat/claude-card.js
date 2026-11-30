@@ -349,12 +349,25 @@
     following = true;
     render();
 
-    editor.focus();
+    // A paste event puts the text in without focusing the composer, so the
+    // card's field keeps the keyboard.
+    let how = 'paste';
     if (editor.isContentEditable) {
-      document.execCommand('selectAll', false, null);
-      document.execCommand('insertText', false, text);
+      try {
+        const dt = new DataTransfer();
+        dt.setData('text/plain', text);
+        editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+      } catch (e) {}
       await sleep(30);
       if (editor.innerText.trim() !== text.trim()) {
+        how = 'insertText';
+        editor.focus();
+        document.execCommand('selectAll', false, null);
+        document.execCommand('insertText', false, text);
+        await sleep(30);
+      }
+      if (editor.innerText.trim() !== text.trim()) {
+        how = 'replace';
         const p = document.createElement('p');
         p.textContent = text;
         editor.replaceChildren(p);
@@ -365,6 +378,7 @@
       const setter = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;
       setter.call(editor, text);
       editor.dispatchEvent(new Event('input', { bubbles: true }));
+      how = 'value';
     }
     const typed = (editor.isContentEditable ? editor.innerText : editor.value).trim();
     if (typed !== text.trim()) {
@@ -379,9 +393,9 @@
       return { ok: false, why: 'send button stayed disabled' };
     }
     button.click();
-    editor.blur();
+    if (document.activeElement === editor) editor.blur();
     watchFor(index);
-    return { ok: true };
+    return { ok: true, how };
   }
 
   function fail(index, words) {

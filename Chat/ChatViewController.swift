@@ -310,6 +310,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
                 return
             }
             NSLog("PhoneUseChat question sent to claude.ai in %.2f s", Date().timeIntervalSince(started))
+            focusField()
         }
     }
 

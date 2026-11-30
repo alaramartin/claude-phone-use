@@ -8,7 +8,16 @@ import WebKit
 /// loads claude.ai last writes the cookies back, so a session the site
 /// refreshes in one is picked up by the other.
 enum ClaudeAccount {
-    static let home = URL(string: "https://claude.ai/new")!
+    static let claudeHome = URL(string: "https://claude.ai/new")!
+
+    /// The page the card opens. Debug builds can open a stand-in page
+    /// instead, set with the app's `-cardPage <url>` launch argument.
+    static var home: URL {
+        #if DEBUG
+        if let page = testPage { return page }
+        #endif
+        return claudeHome
+    }
     static let signIn = URL(string: "https://claude.ai/login")!
 
     /// Mobile Safari's user agent. claude.ai and its sign-in providers treat
@@ -87,6 +96,33 @@ enum ClaudeAccount {
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         return SecItemAdd(item as CFDictionary, nil)
     }
+
+    #if DEBUG
+    private static var pageBase: [String: Any] {
+        var query = base
+        query[kSecAttrAccount as String] = "test-page"
+        return query
+    }
+
+    /// The stand-in page for tests, or nil for claude.ai.
+    static var testPage: URL? {
+        var query = pageBase
+        query[kSecReturnData as String] = true
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data
+        else { return nil }
+        return URL(string: String(decoding: data, as: UTF8.self))
+    }
+
+    /// Keeps the app's `-cardPage` launch argument for the card, or clears it.
+    static func takeTestPage(from arguments: [String]) {
+        SecItemDelete(pageBase as CFDictionary)
+        guard let at = arguments.firstIndex(of: "-cardPage"), at + 1 < arguments.count else { return }
+        var item = pageBase
+        item[kSecValueData as String] = Data(arguments[at + 1].utf8)
+        SecItemAdd(item as CFDictionary, nil)
+    }
+    #endif
 
     /// Removes the shared cookies, for signing out.
     static func forget() {
