@@ -329,12 +329,39 @@ Mounting it from the phone, tried on 2026-11-29:
 - The phone keeps the DDI's signed manifest between restarts ("cached manifest (im4m)"), so a remount needs no request to Apple, only a client that sends the image. Nothing remounts it at boot.
 - From the app, `lockdownd` is out of reach: its Unix socket `/var/run/lockdown.sock` and port 62078 on every own address (loopback, Wi-Fi, cellular, USB link) fail at once with EPERM, also with `EnableWifiConnections` set in `com.apple.mobile.wireless_lockdown` (`linktool lockdown set …` through our tunnel).
 
+### The card as Alara's claude.ai chat
+
+Signed in, the card is her own claude.ai chat, in the same account and chat list as the Claude app. Signed out, or when claude.ai doesn't load, Apple's on-device model answers as before.
+
+How it works:
+
+- She signs in once in the app (Sign in to Claude on the home screen, `App/ClaudeSignInScreen.swift`), full screen, where she can switch to Mail for the code. claude.ai's email sign-in asks for a code (its sign-in bundle has a `login.email.verifying_code` step). If the email has a link instead, she copies it and taps Open copied link. Google and Apple buttons are there too; Google may refuse an embedded web view.
+- The app and the card can't share a web view store: free accounts have no App Groups, so each target keeps its own. The claude.ai cookies go through a keychain item in the shared access group (`Shared/ClaudeAccount.swift`). The app writes them every 2 s while signed in; the card loads them before opening claude.ai and writes them back after each page load and answer, so a session claude.ai refreshes on either side reaches the other.
+- The card (`Chat/ClaudePage.swift`) loads `claude.ai/new` in a `WKWebView` with Mobile Safari's user agent. `Chat/claude-card.js` runs in its own content world and covers the page with the card's thread: cream, the card's 13 pt question and 15 pt answer type, Copy and the action button under each answer. It copies each question and Claude's rendered answer from the page into the thread while it streams. Every claude.ai selector is at the top of that file.
+- The card's own field stays the input, so the keyboard comes up at once as before. On return the script pastes the text into claude.ai's composer with a synthetic paste event (ProseMirror takes it without focus, so the field keeps the keyboard; focus plus `insertText` is the backup), waits for the send button to enable and clicks it. Follow-ups go into the same claude.ai chat.
+- As soon as the page is ready, the screenshot is re-encoded as JPEG (about 380 KB) and set on claude.ai's file input with a `DataTransfer`, so it uploads while she types. Paste and drop events are the backups. Only the first message carries it.
+- Finished answers go to the keyboard's draft and get Copy and an action button, picked by the on-device model as for its own answers. Links in answers open in their app.
+- The first question waits up to 15 s for the page. If claude.ai shows its sign-in page, never shows a composer, fails to load, or won't take the first question, the card answers with the on-device model.
+
+Checked in the iPhone 17 Pro simulator (iOS 26.5), 2026-11-29:
+
+- Signed out: the card opens unchanged, logs `not signed in`, and the on-device model answers (1.7 s).
+- The real claude.ai sign-in page loads in the app's sign-in screen with email, Google and Apple.
+- Against a stand-in page served from the Mac (a real ProseMirror editor, a file input, a send button that waits for the upload, a streamed answer marked with `data-is-streaming`; debug builds take it with the app's `-cardPage <url>` launch argument): the screenshot attached through the file input in 0.06 s and arrived as `screen.jpg`, 380,899 bytes; the question went in by paste and sent in 0.08 s; the streamed answer showed in the card's type with Copy; Copy put it on the pasteboard; a follow-up went to the same chat without the image; the field kept its cursor.
+
+Needs her sign-in or her phone:
+
+- Everything against real claude.ai while signed in: the selectors in `claude-card.js` were written from claude.ai's known markup (`data-testid="user-message"`, `data-is-streaming`, `.font-claude-response`, `.ProseMirror`, `aria-label="Send message"`, `data-testid="file-upload"`) without seeing her signed-in page. On first load the card logs `page report` with what each selector matched; a miss shows there.
+- Whether the software keyboard stays up through a send. In the simulator text arrives as a hardware keyboard, which hides the software one.
+- Whether claude.ai accepts the session cookies copied from the app into the card, and whether its bot checks pass the card's web view.
+- Memory: the web content runs in its own process, but the card process is small and hasn't been measured with claude.ai loaded.
+
 ## Layout
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`. It has three targets: the app, the Chat extension and the Keyboard extension.
 - `App` is the app: the home screen, the Shortcuts action `AskAboutScreenIntent` (with `Ask`, which saves the screenshot, reads its text and raises the banner), `ChatNotice` for the chat banner, `Lab` for `Documents/lab.log`, and the "character" symbol in `Assets.xcassets`.
 - `App/Character` draws the character. The Chat extension uses it too.
-- `Chat` is the chat card shown inside the expanded notification. It answers the questions, and `ActionRunner` carries out the action under an answer.
+- `Chat` is the chat card shown inside the expanded notification. It sends the questions to claude.ai through `ClaudePage` and `claude-card.js`, or answers them with the on-device model, and `ActionRunner` carries out the action under an answer.
 - `Keyboard` is the Claude Phone keyboard, which types the latest answer into any text field.
-- `Shared` is code the targets share: `ScreenReader` reads the text in a screenshot with Vision, `Brain` answers with Apple's on-device model, `ScreenDrop` hands the screen text from the app to the card, `Draft` keeps the latest answer for the keyboard, `AnswerAction` picks the action for an answer, `AnswerSaver` adds reminders and events, `Handoff` passes a link or an item from the card to the app, and `SharedKeychain` names the keychain access group they use. The keyboard compiles only `Draft` and `SharedKeychain`.
+- `Shared` is code the targets share: `ScreenReader` reads the text in a screenshot with Vision, `Brain` answers with Apple's on-device model, `ScreenDrop` hands the screen text from the app to the card, `Draft` keeps the latest answer for the keyboard, `AnswerAction` picks the action for an answer, `AnswerSaver` adds reminders and events, `Handoff` passes a link or an item from the card to the app, `ClaudeAccount` shares the claude.ai sign-in between the app and the card, and `SharedKeychain` names the keychain access group they use. The keyboard compiles only `Draft` and `SharedKeychain`.
 - `scripts/phone.sh` builds, installs and launches on the iPhone and copies the lab log back.
