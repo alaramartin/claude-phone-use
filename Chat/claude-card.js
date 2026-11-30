@@ -12,9 +12,12 @@
 
   // Where things are on claude.ai. Each list is tried in order.
   const find = {
-    editor: ['div.ProseMirror[contenteditable="true"]', '[contenteditable="true"][role="textbox"]', 'fieldset [contenteditable="true"]', '[contenteditable="true"]', 'fieldset textarea', 'textarea'],
-    send: ['button[aria-label="Send message"]', 'button[aria-label="Send Message"]', 'button[aria-label*="Send" i]', 'fieldset button[type="submit"]'],
-    stop: ['button[aria-label*="Stop" i]'],
+    // /new first shows a static placeholder composer (#static-composer-input)
+    // that the app swaps for the real one once it starts. Only the real one
+    // counts.
+    editor: ['[data-testid="chat-input"][contenteditable="true"]', 'div.ProseMirror[contenteditable="true"]', '[contenteditable="true"][role="textbox"]', 'fieldset [contenteditable="true"]', '[contenteditable="true"]', 'fieldset textarea:not(#static-composer-input)'],
+    send: ['button[data-testid="chat-input-send"]', 'button[aria-label="Send message"]', 'button[aria-label="Send Message"]', 'button[aria-label*="Send" i]', 'fieldset button[type="submit"]'],
+    stop: ['button[data-testid="chat-input-stop"]', 'button[aria-label*="Stop" i]'],
     file: ['input[data-testid="file-upload"]', 'input#chat-input-file-upload-onpage', 'fieldset input[type="file"]', 'input[type="file"][multiple]', 'input[type="file"]'],
     turns: '[data-testid="user-message"], [data-is-streaming], .font-claude-response, .font-claude-message',
     user: '[data-testid="user-message"]',
