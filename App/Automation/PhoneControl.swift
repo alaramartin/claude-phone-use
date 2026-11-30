@@ -27,8 +27,15 @@ actor PhoneControl {
     /// Bundle identifiers of the processes seen so far.
     private var bundleIDs: [Int32: String] = [:]
     private(set) var log: [String] = []
+    /// How many lines have been noted in all, so a caller can take only the new ones.
+    private(set) var noted = 0
+
+    /// The system's Face ID and passcode sheets. They aren't read, and the agent waits for them
+    /// to go away.
+    static let systemSheets: Set<String> = ["com.apple.LocalAuthenticationUIService", "com.apple.CoreAuthUI"]
 
     private func note(_ line: String) {
+        noted += 1
         log.append(line)
         if log.count > 200 { log.removeFirst(log.count - 200) }
     }
@@ -260,7 +267,9 @@ actor PhoneControl {
     func readScreen(only: Set<String>? = nil) async throws -> Screen {
         let size = await MainActor.run { UIScreen.main.bounds.size }
         let front = try await app(at: CGPoint(x: size.width / 2, y: size.height / 2))
-        if let only, !only.contains(front.bundleID) { return Screen(bundleID: front.bundleID, elements: [], size: size) }
+        if Self.systemSheets.contains(front.bundleID) || only.map({ !$0.contains(front.bundleID) }) == true {
+            return Screen(bundleID: front.bundleID, elements: [], size: size)
+        }
         return Screen(bundleID: front.bundleID, elements: try await elements(pid: front.pid), size: size)
     }
 }

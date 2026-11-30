@@ -178,6 +178,14 @@ struct Agent {
         var started = Date()
         var screen = try await control.readScreen(only: onlyApps)
         reads.append(Date().timeIntervalSince(started))
+        // Turning Automation Mode on can bring up Face ID, and its sheet stays up for a moment
+        // after it passes. The agent waits for it, up to a minute, and never acts on it.
+        for _ in 0..<120 where PhoneControl.systemSheets.contains(screen.bundleID) {
+            try? await Task.sleep(for: .seconds(0.5))
+            started = Date()
+            screen = try await control.readScreen(only: onlyApps)
+            reads.append(Date().timeIntervalSince(started))
+        }
         guard let previous else { return screen }
         switch previous.action {
         case .tap, .longPress, .open, .home: break

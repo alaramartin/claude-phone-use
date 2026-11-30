@@ -63,6 +63,7 @@ final class DoItRunner {
             // The card closes as it hands over; give the app behind it a moment to settle.
             try? await Task.sleep(for: .seconds(0.8))
         }
+        let mark = await control.noted
         let brain = PlanBrain(answer: request.answer, steps: request.steps, log: { Lab.log("do it: \($0)") })
         let started = Date()
         let steps = await Agent(maxSteps: 30, onlyApps: onlyApps).run(goal: request.question, brain: brain) { step in
@@ -77,7 +78,8 @@ final class DoItRunner {
         }
         // Ending the session turns Automation Mode off, which takes its overlay off the screen.
         await control.stop()
-        for line in await control.log.suffix(20) where line.contains("uthoriz") || line.contains("Automation") || line.contains("session closed") {
+        let lines = await control.log.suffix(max(0, await control.noted - mark))
+        for line in lines where line.contains("uthoriz") || line.contains("Automation") || line.contains("session closed") {
             Lab.log("do it: control: \(line)")
         }
         // In a test, a run that stopped shows what was on the screen it stopped on.
@@ -87,6 +89,9 @@ final class DoItRunner {
         let last = steps.last?.action
         Lab.log("do it: finished in \(String(format: "%.1f", Date().timeIntervalSince(started))) s, \(steps.count) steps")
         await report(last)
+        // A test's fence and screen logging are for that one run.
+        onlyApps = nil
+        showScreens = false
         isRunning = false
         stayAwakeForCard(minutes: 2)
     }
