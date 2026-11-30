@@ -8,7 +8,10 @@ import UIKit
 enum SelfTest {
     static func runIfAsked() {
         guard ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST"] == "1" else { return }
-        Task.detached { await run() }
+        Task.detached {
+            await run()
+            await PhoneControl.shared.stop()
+        }
     }
 
     static func say(_ line: String) { Lab.log("selftest " + line) }
@@ -449,7 +452,33 @@ enum SelfTest {
         say("done")
     }
 
+    /// Turns Automation Mode off and on again around a screen read, timing each part and noting
+    /// whether turning it on brings up the Face ID prompt.
+    static func automationOffOn() async {
+        await MainActor.run { KeepAwake.shared.setOn(true) }
+        let control = PhoneControl.shared
+        do {
+            let first = try await control.readScreen()
+            say("off and on: read \(first.bundleID) with the mode on")
+            await control.stop(check: true)
+            try? await Task.sleep(for: .seconds(2))
+            let started = Date()
+            let second = try await control.readScreen()
+            say("off and on: read \(second.bundleID) in \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
+            await control.stop(check: true)
+            say("off and on: closed again at the end")
+        } catch {
+            say("off and on: \(error)")
+        }
+        for line in await control.log where line.contains("uthoriz") || line.contains("Automation") || line.contains("session") { say("off and on: " + line) }
+        say("done")
+    }
+
     static func run() async {
+        if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "amoff" {
+            await automationOffOn()
+            return
+        }
         if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "amstate" {
             automationState()
             return

@@ -72,6 +72,35 @@ actor PhoneControl {
     /// Forgets the session, so the next call opens a new one.
     func reset() { session = nil }
 
+    /// Ends the session. testmanagerd then turns Automation Mode off, which takes the
+    /// "Automation Running" overlay off the screen. The next call opens a new session and turns
+    /// it on again. With `check`, a second session asks the daemon for the app in front without
+    /// turning the mode on, to see whether it is off.
+    func stop(check: Bool = false) async {
+        guard let session else { return }
+        self.session = nil
+        DaemonAutomation.closeSession(session)
+        note("session closed")
+        guard check else { return }
+        try? await Task.sleep(for: .seconds(1))
+        let probe: AnyObject? = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async { continuation.resume(returning: DaemonAutomation.session(log: { _ in }) as AnyObject?) }
+        }
+        guard let probe else { note("Automation Mode check: no second session"); return }
+        let size = await MainActor.run { UIScreen.main.bounds.size }
+        do {
+            let pid: Int32 = try await Self.wait("element at point") { finish in
+                DaemonAutomation.process(atPoint: probe, point: CGPoint(x: size.width / 2, y: size.height / 2)) { pid, error in
+                    if pid > 0 { finish(.success(pid)) } else { finish(.failure(error ?? PhoneControlError.failed("no app at that point"))) }
+                }
+            }
+            note("Automation Mode still on after closing: the daemon answered with pid \(pid)")
+        } catch {
+            note("Automation Mode after closing: \(error)")
+        }
+        DaemonAutomation.closeSession(probe)
+    }
+
     private static func wait<T>(_ what: String, seconds: Double = 15, _ body: @escaping (@escaping (Result<T, Error>) -> Void) -> Void) async throws -> T {
         try await withCheckedThrowingContinuation { continuation in
             let once = SelfTest.OnceFlag()
@@ -96,6 +125,7 @@ actor PhoneControl {
         } catch let error as NSError where error.domain == "XCTDaemonErrorDomain" && error.code == 41 {
             note("not authorized, turning Automation Mode on again")
             self.session = nil
+            DaemonAutomation.closeSession(session)
             let fresh = try await start()
             note("Automation Mode on again")
             return try await body(fresh)

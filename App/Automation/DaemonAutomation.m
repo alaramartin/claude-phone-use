@@ -7,6 +7,9 @@
 // Selectors of the UI testing frameworks, declared so the compiler knows their types.
 @interface NSObject (DaemonAutomationSelectors)
 + (id)sharedSession;
++ (void)initiateSessionWithCompletion:(void (^)(id session, NSError *error))completion;
+- (id)connection;
+- (void)invalidate;
 - (id)daemonProxy;
 - (BOOL)enableAutomationModeWithError:(NSError **)error;
 - (BOOL)supportsAutomationMode;
@@ -124,8 +127,18 @@ static NSError *AutomationError(NSString *text) {
     Class sessionClass = NSClassFromString(@"XCTRunnerDaemonSession");
     if (!sessionClass) { log(@"XCTRunnerDaemonSession is missing"); return nil; }
     @try {
-        id session = [sessionClass sharedSession];
-        log([NSString stringWithFormat:@"shared session %@", session]);
+        __block id session = nil;
+        dispatch_semaphore_t opened = dispatch_semaphore_create(0);
+        [sessionClass initiateSessionWithCompletion:^(id newSession, NSError *error) {
+            session = newSession;
+            if (error) log([NSString stringWithFormat:@"session error %@", error]);
+            dispatch_semaphore_signal(opened);
+        }];
+        if (dispatch_semaphore_wait(opened, dispatch_time(DISPATCH_TIME_NOW, 15 * NSEC_PER_SEC))) {
+            log(@"no session within 15 s");
+            return nil;
+        }
+        log([NSString stringWithFormat:@"session %@", session]);
         // The daemon holds each event's reply until the app confirms its touches ended, or for
         // this many seconds. Apps outside a test run never confirm, so the wait is kept short.
         if ([session respondsToSelector:@selector(setImplicitEventConfirmationIntervalForCurrentContextWithoutSideEffects:)]) {
@@ -135,6 +148,14 @@ static NSError *AutomationError(NSString *text) {
     } @catch (NSException *exception) {
         log([NSString stringWithFormat:@"shared session threw %@: %@", exception.name, exception.reason]);
         return nil;
+    }
+}
+
++ (void)closeSession:(id)session {
+    @try {
+        id connection = [session respondsToSelector:@selector(connection)] ? [session connection] : nil;
+        if ([connection respondsToSelector:@selector(invalidate)]) [connection invalidate];
+    } @catch (NSException *exception) {
     }
 }
 

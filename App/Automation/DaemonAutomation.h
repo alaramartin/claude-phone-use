@@ -12,11 +12,15 @@ NS_ASSUME_NONNULL_BEGIN
 /// Loads the UI testing frameworks. Returns one line per framework.
 + (NSString *)loadFrameworks;
 
-/// Opens the shared session with testmanagerd. Blocks; call off the main thread.
+/// Opens a session of the app's own with testmanagerd. Blocks; call off the main thread.
 + (nullable id)sessionWithLog:(void (^)(NSString *line))log;
 
 /// Asks testmanagerd to turn Automation Mode on.
 + (BOOL)enableAutomationMode:(id)session error:(NSError * _Nullable * _Nullable)error;
+
+/// Closes the session's connection to testmanagerd. testmanagerd then ends the session and turns
+/// Automation Mode off for it.
++ (void)closeSession:(id)session;
 
 /// A touch that goes down at `from`, moves to `to` over `duration` seconds and lifts.
 /// Points are in screen points, portrait. A tap is a swipe with `from == to`.

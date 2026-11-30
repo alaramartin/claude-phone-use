@@ -65,7 +65,9 @@ final class DoItRunner {
             if case .wait(0) = step.action { return }
             Lab.log("do it: on \(step.screen.bundleID): \(step.action)" + (step.error.map { ", failed: \($0)" } ?? ""))
         }
-        for line in await control.log.suffix(20) where line.contains("uthoriz") || line.contains("Automation") || line.contains("accessibility") {
+        // Ending the session turns Automation Mode off, which takes its overlay off the screen.
+        await control.stop()
+        for line in await control.log.suffix(20) where line.contains("uthoriz") || line.contains("Automation") || line.contains("session closed") {
             Lab.log("do it: control: \(line)")
         }
         let last = steps.last?.action
