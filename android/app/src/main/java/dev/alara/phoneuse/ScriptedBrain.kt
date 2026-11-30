@@ -94,6 +94,7 @@ class ScriptedBrain : Brain {
             Regex("happy birthday").containsMatchIn(t) -> "Thank you so much!"
             Regex("\\bthank").containsMatchIn(t) -> "Anytime!"
             Regex("\\bsorry\\b").containsMatchIn(t) -> "No worries at all."
+            Regex("\\b(can|could|would) you\\b").containsMatchIn(t) -> "Sure, I'll take care of it."
             t.contains('?') -> "Yes, that works for me."
             else -> "Sounds good!"
         }

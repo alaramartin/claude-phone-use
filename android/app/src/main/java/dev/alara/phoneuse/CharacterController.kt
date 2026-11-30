@@ -166,6 +166,8 @@ object CharacterController {
         val perchY = fresh.bounds.top - (v.cell * 11f).roundToInt() + dpi(2f)
         moveCharacter(characterParams.x, max(perchY, bars().top))
         placePill()
+        main.removeCallbacks(follow)
+        main.postDelayed(follow, 450)
     }
 
     private fun refreshTile() {
@@ -416,6 +418,12 @@ object CharacterController {
             pillParams.y = max(0, s.height() - min(charTop, floor))
         }
         if (add) wm.addView(view, pillParams) else wm.updateViewLayout(view, pillParams)
+        main.postDelayed({
+            if (pill === view) {
+                val at = IntArray(2).also { view.getLocationOnScreen(it) }
+                Log.i(TAG, "pill at (${at[0]}, ${at[1]}) ${view.width}x${view.height}")
+            }
+        }, 300)
     }
 
     private fun closePill(goHome: Boolean, keepHighlight: Boolean = false) {
@@ -457,9 +465,10 @@ object CharacterController {
             target = null
         }
         val steps = reply.actions.toMutableList()
+        var tries = 0
         fun next() {
             if (pill !== view) return
-            val step = steps.removeFirstOrNull()
+            val step = steps.firstOrNull()
             if (step == null) {
                 Log.i(TAG, "say “${reply.say}”")
                 view.say(reply.say)
@@ -467,10 +476,18 @@ object CharacterController {
             }
             val problem = hands!!.perform(step)
             if (problem != null) {
+                val findsFirst = step is Action.Type || step is Action.Send || step is Action.Tap
+                if (findsFirst && ++tries < 5) {
+                    Log.i(TAG, "retrying $step: $problem")
+                    main.postDelayed(::next, 300)
+                    return
+                }
                 Log.i(TAG, "failed $step: $problem")
                 view.say(problem)
                 return
             }
+            steps.removeAt(0)
+            tries = 0
             main.postDelayed(::next, 350)
         }
         main.postDelayed(::next, if (changesScreen) 250 else 0)

@@ -138,7 +138,10 @@ class Hands : AccessibilityService() {
                     .any { it.toString().contains(want, ignoreCase = true) }
             }
         } ?: fields.firstOrNull { it.isFocused } ?: fields.firstOrNull()
-        field ?: return "There's no text field here to type into."
+        if (field == null) {
+            Log.i(TAG, "no field in ${root.packageName}; windows: " + windows.joinToString { "${it.type}/${it.root?.packageName}/${it.layer}" })
+            return "There's no text field here to type into."
+        }
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, action.text)
         }
