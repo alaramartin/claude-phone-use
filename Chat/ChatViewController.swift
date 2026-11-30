@@ -12,7 +12,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     private let character = CharacterView(frame: .zero)
     private let field = UITextField()
     private let thread = UIScrollView()
-    private var entries: [(question: UILabel, answer: UILabel, copy: UIButton, act: UIButton)] = []
+    private var entries: [(question: UILabel, answer: UILabel, copy: UIButton, doIt: UIButton, act: UIButton)] = []
     private let ink = UIColor(red: 0.16, green: 0.15, blue: 0.14, alpha: 1)
     private let cream = UIColor(red: 0.98, green: 0.976, blue: 0.96, alpha: 1)
     private let orange = UIColor(red: 0.851, green: 0.467, blue: 0.341, alpha: 1)
@@ -147,9 +147,10 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             y += said
             if !entry.copy.isHidden {
                 entry.copy.frame = CGRect(x: 16, y: y + 2, width: 64, height: 26)
+                entry.doIt.frame = CGRect(x: 80, y: y + 2, width: 60, height: 26)
                 if !entry.act.isHidden {
-                    let size = entry.act.sizeThatFits(CGSize(width: textWidth - 64, height: 26))
-                    entry.act.frame = CGRect(x: 80, y: y + 2, width: min(size.width, textWidth - 64), height: 26)
+                    let size = entry.act.sizeThatFits(CGSize(width: textWidth - 124, height: 26))
+                    entry.act.frame = CGRect(x: 140, y: y + 2, width: min(size.width, textWidth - 124), height: 26)
                 }
                 y += 28
             }
@@ -262,6 +263,9 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
                 if let done = await ActionRunner.run(action, from: self) { self.page.setAction(done, at: index) }
             }
         }
+        page.onDoIt = { [weak self] _, question, answer in
+            self?.doIt(question: question, answer: answer)
+        }
         page.onOpen = { [weak self] url in
             guard let self else { return }
             Task { @MainActor in _ = await ActionRunner.run(.link(url), from: self) }
@@ -354,7 +358,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
 
     private func clearThread() {
         for entry in entries {
-            [entry.question, entry.answer, entry.copy, entry.act].forEach { $0.removeFromSuperview() }
+            [entry.question, entry.answer, entry.copy, entry.doIt, entry.act].forEach { $0.removeFromSuperview() }
         }
         entries = []
         layoutThread(width: view.bounds.width)
@@ -374,6 +378,10 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         copy.isHidden = true
         copy.tintColor = orange
         copy.contentHorizontalAlignment = .left
+        let doIt = UIButton(type: .system)
+        doIt.isHidden = true
+        doIt.tintColor = orange
+        doIt.contentHorizontalAlignment = .left
         let act = UIButton(type: .system)
         act.isHidden = true
         act.tintColor = orange
@@ -381,8 +389,9 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         thread.addSubview(asked)
         thread.addSubview(answer)
         thread.addSubview(copy)
+        thread.addSubview(doIt)
         thread.addSubview(act)
-        entries.append((asked, answer, copy, act))
+        entries.append((asked, answer, copy, doIt, act))
         return answer
     }
 
@@ -420,8 +429,15 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     /// button and becomes the text the Claude keyboard types.
     private func finish(_ reply: Brain.Reply, in answer: UILabel) {
         if reply.fromModel, !reply.text.isEmpty,
-            let copy = entries.first(where: { $0.answer === answer })?.copy
+            let entry = entries.first(where: { $0.answer === answer })
         {
+            let copy = entry.copy
+            setCopyTitle("Do it", on: entry.doIt)
+            let question = entry.question.text ?? ""
+            entry.doIt.addAction(UIAction { [weak self] _ in
+                self?.doIt(question: question, answer: reply.text)
+            }, for: .touchUpInside)
+            entry.doIt.isHidden = false
             let status = Draft.put(reply.text)
             cardLog("PhoneUseChat answer kept for the keyboard with status %d", status)
             setCopyTitle("Copy", on: copy)
@@ -432,6 +448,24 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             copy.isHidden = false
         }
         show(reply.text, in: answer)
+    }
+
+    /// Hands the question to the app, which carries it out on the screen behind the card. When
+    /// the app is running it takes the request at once and the card closes; otherwise the card
+    /// opens the app, which takes the request as it comes forward.
+    private func doIt(question: String, answer: String) {
+        let status = DoIt.put(DoIt.Request(question: question, answer: answer, created: Date()))
+        DoIt.post(DoIt.waiting)
+        cardLog("PhoneUseChat do it handed over with status %d", status)
+        Task { @MainActor in
+            let taken = await DoIt.wait(for: DoIt.taken, seconds: 1.0)
+            cardLog("PhoneUseChat do it taken by the running app: %@", taken ? "yes" : "no, opening it")
+            if taken {
+                extensionContext?.dismissNotificationContentExtension()
+            } else {
+                extensionContext?.performNotificationDefaultAction()
+            }
+        }
     }
 
     private func copyAnswer(_ text: String, from button: UIButton) {

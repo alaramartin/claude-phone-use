@@ -353,7 +353,9 @@ enum SelfTest {
         say("agent goal: \(goal)")
         say("agent developer disk mounted: \(PhoneControl.developerDiskMounted), a path that is not there reads as there: \(FileManager.default.fileExists(atPath: "/System/Developer/Library/Frameworks/NoSuch.framework/NoSuch"))")
         let started = Date()
-        let steps = await Agent().run(goal: goal, brain: ScriptedBrain()) { step in
+        let brain: AgentBrain = ProcessInfo.processInfo.environment["PHONEUSE_AGENT_BRAIN"] == "model"
+            ? ModelBrain(log: { say("agent " + $0) }) : ScriptedBrain()
+        let steps = await Agent().run(goal: goal, brain: brain) { step in
             let timing = String(format: " [read %.2f s, act %.2f s]", step.readSeconds, step.actSeconds)
             say("agent on \(step.screen.bundleID) (\(step.screen.visible.count) shown): \(step.action)" + timing + (step.error.map { ", failed: \($0)" } ?? ""))
         }

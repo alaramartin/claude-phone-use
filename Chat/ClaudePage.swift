@@ -34,6 +34,8 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     var onAnswer: ((Int, String, String) -> Void)?
     var onCopy: ((Int, String) -> Void)?
     var onAction: ((Int) -> Void)?
+    /// "Do it" under answer `index`, with its question and answer.
+    var onDoIt: ((Int, String, String) -> Void)?
     var onOpen: ((URL) -> Void)?
     /// claude.ai gave no answer to a question.
     var onFailed: ((Int, String) -> Void)?
@@ -197,6 +199,8 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             onCopy?(body["index"] as? Int ?? 0, body["text"] as? String ?? "")
         case "act":
             onAction?(body["index"] as? Int ?? 0)
+        case "doit":
+            onDoIt?(body["index"] as? Int ?? 0, body["question"] as? String ?? "", body["text"] as? String ?? "")
         case "open":
             if let link = body["url"] as? String, let url = URL(string: link) { onOpen?(url) }
         case "failed":

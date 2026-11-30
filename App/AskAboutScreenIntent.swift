@@ -32,6 +32,7 @@ enum Ask {
         }
         let askID = UUID().uuidString
         ChatNotice.shared.show(screenshot: file, askID: askID)
+        await MainActor.run { DoItRunner.shared.stayAwakeForCard() }
         switch await ScreenReader.read(png, within: readingLimit) {
         case .text(let text, let seconds):
             let status = ScreenDrop.put(text, for: askID)

@@ -1,0 +1,85 @@
+import Foundation
+import UIKit
+import UserNotifications
+
+/// Carries out the card's "Do it" requests: the app takes the request, keeps itself running, and
+/// works the screen with the agent and the model brain. When the card had to open the app to
+/// hand the request over, the app first switches back to the app Alara was in.
+@MainActor
+final class DoItRunner {
+    static let shared = DoItRunner()
+
+    private(set) var isRunning = false
+    private var sleepTimer: Task<Void, Never>?
+
+    func start() {
+        DoIt.observe(DoIt.waiting) { [weak self] in
+            MainActor.assumeIsolated { self?.takeRequest(cameForward: false) }
+        }
+        NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.takeRequest(cameForward: true) }
+        }
+    }
+
+    /// Keeps the app running for a few minutes after a card goes up, so a "Do it" tap finds it.
+    func stayAwakeForCard(minutes: Double = 5) {
+        KeepAwake.shared.setOn(true)
+        Lab.log("do it: staying awake for the card, audio \(KeepAwake.shared.isOn ? "on" : "off")")
+        sleepTimer?.cancel()
+        sleepTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(minutes * 60))
+            guard let self, !Task.isCancelled, !self.isRunning else { return }
+            KeepAwake.shared.setOn(false)
+            Lab.log("do it: no request came, stopped staying awake")
+        }
+    }
+
+    private func takeRequest(cameForward: Bool) {
+        guard !isRunning, let request = DoIt.take() else { return }
+        DoIt.post(DoIt.taken)
+        Lab.log("do it: took \"\(request.question)\"" + (cameForward ? ", the card opened the app" : ""))
+        isRunning = true
+        sleepTimer?.cancel()
+        KeepAwake.shared.setOn(true)
+        Task { [weak self] in
+            await self?.run(request, cameForward: cameForward)
+        }
+    }
+
+    private func run(_ request: DoIt.Request, cameForward: Bool) async {
+        let control = PhoneControl.shared
+        if cameForward {
+            let size = UIScreen.main.bounds.size
+            // A swipe right along the bottom edge goes back to the previous app.
+            try? await control.swipe(from: CGPoint(x: 40, y: size.height - 3), to: CGPoint(x: size.width - 40, y: size.height - 3), duration: 0.25)
+            try? await Task.sleep(for: .seconds(1.2))
+        } else {
+            // The card closes as it hands over; give the app behind it a moment to settle.
+            try? await Task.sleep(for: .seconds(0.8))
+        }
+        let brain = ModelBrain(answer: request.answer, log: { Lab.log("do it: \($0)") })
+        let started = Date()
+        let steps = await Agent(maxSteps: 30).run(goal: request.question, brain: brain) { step in
+            if case .wait(0) = step.action { return }
+            Lab.log("do it: on \(step.screen.bundleID): \(step.action)" + (step.error.map { ", failed: \($0)" } ?? ""))
+        }
+        let last = steps.last?.action
+        Lab.log("do it: finished in \(String(format: "%.1f", Date().timeIntervalSince(started))) s, \(steps.count) steps")
+        await report(last)
+        isRunning = false
+        stayAwakeForCard(minutes: 2)
+    }
+
+    /// Tells Alara how it went in a short notification.
+    private func report(_ action: AgentAction?) async {
+        let content = UNMutableNotificationContent()
+        content.title = "Claude Phone"
+        switch action {
+        case .done(let message): content.body = message
+        case .fail(let reason): content.body = "Stopped: \(reason)"
+        default: content.body = "Stopped"
+        }
+        let request = UNNotificationRequest(identifier: "doit-\(UUID().uuidString)", content: content, trigger: nil)
+        try? await UNUserNotificationCenter.current().add(request)
+    }
+}

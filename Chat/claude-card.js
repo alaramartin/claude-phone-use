@@ -70,6 +70,7 @@
       height: 26px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     }
     #pu-thread .pu-btns .pu-copy { width: 64px; flex: none; }
+    #pu-thread .pu-btns .pu-do { width: 60px; flex: none; }
     #pu-thread .pu-btns .pu-act { flex: 0 1 auto; }
   `;
 
@@ -132,6 +133,9 @@
       post('copy', { index, text: shown[index] ? shown[index].text : '' });
       button.textContent = 'Copied';
       setTimeout(() => { button.textContent = 'Copy'; }, 1500);
+    } else if (button.classList.contains('pu-do')) {
+      const e = shown[index];
+      post('doit', { index, question: e ? e.q.textContent : '', text: e ? e.text : '' });
     } else post('act', { index });
   }, true);
 
@@ -181,6 +185,11 @@
     copy.dataset.index = index;
     copy.textContent = 'Copy';
     e.btns.appendChild(copy);
+    const doIt = document.createElement('button');
+    doIt.className = 'pu-do';
+    doIt.dataset.index = index;
+    doIt.textContent = 'Do it';
+    e.btns.appendChild(doIt);
     e.box.appendChild(e.btns);
     if (e.act) addAct(index, e.act);
   }
