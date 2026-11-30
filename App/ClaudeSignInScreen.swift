@@ -36,6 +36,22 @@ struct ClaudeSignInScreen: View {
                 .padding(.bottom, 10)
 
             ClaudeWebView(webView: model.webView)
+                .overlay {
+                    if let popup = model.popup {
+                        VStack(spacing: 0) {
+                            HStack {
+                                Spacer()
+                                Button("Close") { model.closePopup() }
+                                    .font(.system(size: 17, weight: .semibold))
+                                    .tint(HomeScreen.orange)
+                            }
+                            .padding(.horizontal, 20)
+                            .padding(.vertical, 10)
+                            ClaudeWebView(webView: popup)
+                        }
+                        .background(HomeScreen.cream)
+                    }
+                }
         }
         .background(HomeScreen.cream.ignoresSafeArea())
         .onAppear { model.start() }
@@ -49,6 +65,10 @@ struct ClaudeSignInScreen: View {
 private final class SignInModel: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     @Published var signedIn = false
     @Published var hasCopiedLink = false
+    /// A sign-in provider's pop-up window, such as Google's. It reports back
+    /// to the claude.ai page that opened it, so it has to be a window of its
+    /// own rather than a navigation of the page.
+    @Published var popup: WKWebView?
     @Published var note = "Use Continue with email. claude.ai sends a code to type here. If the email has a link instead, copy the link and tap Open copied link."
 
     let webView: WKWebView
@@ -116,16 +136,32 @@ private final class SignInModel: NSObject, ObservableObject, WKNavigationDelegat
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        if webView === self.webView { Lab.log("claude: page \(webView.url?.path ?? "")") }
         Task { await check() }
     }
 
-    /// Sign-in providers open their page as a pop-up. It loads in this view.
     func webView(
         _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
         for action: WKNavigationAction, windowFeatures: WKWindowFeatures
     ) -> WKWebView? {
-        if let url = action.request.url { webView.load(URLRequest(url: url)) }
-        return nil
+        let window = WKWebView(frame: .zero, configuration: configuration)
+        window.customUserAgent = ClaudeAccount.userAgent
+        window.navigationDelegate = self
+        window.uiDelegate = self
+        popup = window
+        Lab.log("claude: pop-up opened for \(action.request.url?.host ?? "a blank page")")
+        return window
+    }
+
+    func webViewDidClose(_ webView: WKWebView) {
+        guard webView === popup else { return }
+        Lab.log("claude: pop-up closed itself")
+        popup = nil
+        Task { await check() }
+    }
+
+    func closePopup() {
+        popup = nil
     }
 }
 
