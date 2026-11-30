@@ -2,12 +2,15 @@ import Foundation
 import UIKit
 
 enum PhoneControlError: Error, CustomStringConvertible {
+    case developerDiskMissing
     case noSession(String)
     case timedOut(String)
     case failed(String)
 
     var description: String {
         switch self {
+        case .developerDiskMissing:
+            return "The phone has restarted since it was last connected to the Mac, so Claude Phone can't tap or type yet. Plug the phone into the Mac once and it works again until the next restart."
         case .noSession(let text): return "no session with the phone's UI testing daemon: \(text)"
         case .timedOut(let what): return "\(what) got no answer within the time limit"
         case .failed(let text): return text
@@ -27,11 +30,22 @@ actor PhoneControl {
         if log.count > 200 { log.removeFirst(log.count - 200) }
     }
 
+    /// The UI testing frameworks come from the developer disk image, which a Mac mounts and a
+    /// restart removes.
+    nonisolated static var developerDiskMounted: Bool {
+        FileManager.default.fileExists(atPath: "/System/Developer/Library/Frameworks/XCTest.framework/XCTest")
+            && FileManager.default.fileExists(atPath: "/System/Developer/Library/Frameworks/XCUIAutomation.framework/XCUIAutomation")
+    }
+
     /// Opens the session and turns Automation Mode on, once.
     func start() async throws -> AnyObject {
         if let session { return session }
+        guard Self.developerDiskMounted else { throw PhoneControlError.developerDiskMissing }
         let loaded = DaemonAutomation.loadFrameworks()
         note("frameworks: " + loaded)
+        if loaded.contains("did not load") || loaded.contains("missing") {
+            throw Self.developerDiskMounted ? PhoneControlError.noSession(loaded) : PhoneControlError.developerDiskMissing
+        }
         var lines: [String] = []
         let opened: AnyObject? = await withCheckedContinuation { continuation in
             DispatchQueue.global().async {

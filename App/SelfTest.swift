@@ -351,6 +351,7 @@ enum SelfTest {
         let goal = ProcessInfo.processInfo.environment["PHONEUSE_AGENT_GOAL"]
             ?? "go home then open Claude Phone then scroll down then scroll up then tap Try the card"
         say("agent goal: \(goal)")
+        say("agent developer disk mounted: \(PhoneControl.developerDiskMounted), a path that is not there reads as there: \(FileManager.default.fileExists(atPath: "/System/Developer/Library/Frameworks/NoSuch.framework/NoSuch"))")
         let started = Date()
         let steps = await Agent().run(goal: goal, brain: ScriptedBrain()) { step in
             let timing = String(format: " [read %.2f s, act %.2f s]", step.readSeconds, step.actSeconds)
