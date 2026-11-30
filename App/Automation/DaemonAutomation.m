@@ -142,7 +142,8 @@ static NSError *AutomationError(NSString *text) {
         // The daemon holds each event's reply until the app confirms its touches ended, or for
         // this many seconds. Apps outside a test run never confirm, so the wait is kept short.
         if ([session respondsToSelector:@selector(setImplicitEventConfirmationIntervalForCurrentContextWithoutSideEffects:)]) {
-            [session setImplicitEventConfirmationIntervalForCurrentContextWithoutSideEffects:0.1];
+            const char *interval = getenv("PHONEUSE_CONFIRM_INTERVAL");
+            [session setImplicitEventConfirmationIntervalForCurrentContextWithoutSideEffects:interval ? atof(interval) : 0.02];
         }
         return session;
     } @catch (NSException *exception) {

@@ -49,6 +49,12 @@ struct AgentStep {
 /// The scripted brain fills this slot now; a model fills it later.
 protocol AgentBrain {
     func next(goal: String, screen: Screen, history: [AgentStep]) async -> AgentAction
+    /// Whether the next decision needs the elements of the app in front, or only which app it is.
+    func needsElements(of bundleID: String, goal: String, history: [AgentStep]) -> Bool
+}
+
+extension AgentBrain {
+    func needsElements(of bundleID: String, goal: String, history: [AgentStep]) -> Bool { true }
 }
 
 /// Reads the screen, asks the brain, acts, and repeats until the brain says it is done.
@@ -71,7 +77,8 @@ struct Agent {
                 screen = unchanged
             } else {
                 do {
-                    screen = try await freshScreen(after: previous, reads: &reads)
+                    let current = history
+                    screen = try await freshScreen(after: previous, reads: &reads) { brain.needsElements(of: $0, goal: goal, history: current) }
                 } catch {
                     let step = AgentStep(screen: Screen(bundleID: "", elements: [], size: .zero), action: .fail("could not read the screen: \(error)"))
                     history.append(step)
@@ -87,15 +94,17 @@ struct Agent {
                 return history
             }
             var action = await decide(goal: goal, brain: brain, screen: screen, history: history)
-            // A tap aimed at a screen that may still be moving goes ahead once the element under
-            // the point is where the read had it; otherwise the screen is read and decided again.
-            // A screen read more than a second ago, such as one kept while a plan was written,
-            // counts as moving too.
+            // A decision made on a screen that may still be moving or filling in is checked
+            // before it is acted on. A tap goes ahead once the element under the point is where
+            // the read had it; anything else once a second read shows the same layout. Otherwise
+            // the screen is read and decided again. A screen read more than a second ago, such as
+            // one kept while a plan was written, counts as moving too.
             if let previous, Self.moves(previous.action) || Date().timeIntervalSince(screen.read) > 1 {
-                for _ in 0..<3 {
-                    guard let point = Self.point(of: action) else { break }
-                    if Date().timeIntervalSince(screen.read) <= 1, await isSteady(screen, at: point) { break }
-                    try? await Task.sleep(for: .seconds(0.3))
+                for _ in 0..<4 {
+                    if action.isFinal { break }
+                    if case .wait = action { break }
+                    if let point = Self.point(of: action), Date().timeIntervalSince(screen.read) <= 1, await isSteady(screen, at: point) { break }
+                    try? await Task.sleep(for: .seconds(0.2))
                     let started = Date()
                     guard let again = try? await control.readScreen(only: onlyApps) else { break }
                     reads.append(Date().timeIntervalSince(started))
@@ -176,27 +185,36 @@ struct Agent {
     /// Reads the screen. After a tap or anything else that changes screens, a read that still
     /// shows the screen from before is taken again, twice at most, since the new one can take a
     /// moment to come up.
-    private func freshScreen(after previous: AgentStep?, reads: inout [Double]) async throws -> Screen {
+    private func freshScreen(after previous: AgentStep?, reads: inout [Double], wants: @escaping @Sendable (String) -> Bool) async throws -> Screen {
         var started = Date()
-        var screen = try await control.readScreen(only: onlyApps)
+        var screen = try await control.readScreen(only: onlyApps, wants: wants)
         reads.append(Date().timeIntervalSince(started))
         // Turning Automation Mode on can bring up Face ID, and its sheet stays up for a moment
         // after it passes. The agent waits for it, up to a minute, and never acts on it.
         for _ in 0..<120 where PhoneControl.systemSheets.contains(screen.bundleID) {
             try? await Task.sleep(for: .seconds(0.5))
             started = Date()
-            screen = try await control.readScreen(only: onlyApps)
+            screen = try await control.readScreen(only: onlyApps, wants: wants)
             reads.append(Date().timeIntervalSince(started))
         }
         guard let previous else { return screen }
+        // An app being opened is waited for until it is in front, up to 3 s.
+        if case .open(let bundleID) = previous.action {
+            for _ in 0..<15 where screen.bundleID != bundleID {
+                try? await Task.sleep(for: .seconds(0.2))
+                started = Date()
+                screen = try await control.readScreen(only: onlyApps, wants: wants)
+                reads.append(Date().timeIntervalSince(started))
+            }
+        }
         switch previous.action {
         case .tap, .longPress, .open, .home: break
         default: return screen
         }
-        for _ in 0..<2 where Self.looks(screen) == Self.looks(previous.screen) {
-            try? await Task.sleep(for: .seconds(0.4))
+        for _ in 0..<4 where Self.looks(screen) == Self.looks(previous.screen) {
+            try? await Task.sleep(for: .seconds(0.2))
             started = Date()
-            screen = try await control.readScreen(only: onlyApps)
+            screen = try await control.readScreen(only: onlyApps, wants: wants)
             reads.append(Date().timeIntervalSince(started))
         }
         return screen
@@ -249,9 +267,10 @@ struct Agent {
 
     private func settle(after action: AgentAction) -> Double {
         switch action {
-        case .home, .open: return 0.8
-        case .tap, .longPress: return 0.35
-        case .swipe: return 0.5
+        case .home: return 0.6
+        case .open: return 0.3
+        case .tap, .longPress: return 0.3
+        case .swipe: return 0.3
         case .type: return 0.5
         case .wait, .done, .fail: return 0
         }
@@ -474,6 +493,18 @@ struct ScriptedBrain: AgentBrain {
             return open(unquote(name), screen: screen, tries: tries)
         }
         return .fail("don't know how to \"\(step)\"")
+    }
+
+    /// The first try at opening an app by its bundle ID needs only to know which app is in front.
+    func needsElements(of bundleID: String, goal: String, history: [AgentStep]) -> Bool {
+        let steps = self.steps ?? Self.steps(of: goal)
+        let (index, tries) = current(history)
+        guard index < steps.count, tries.isEmpty else { return true }
+        let step = steps[index]
+        guard let prefix = ["open ", "launch ", "go to "].first(where: { step.lowercased().hasPrefix($0) }) else { return true }
+        let name = String(step.dropFirst(prefix.count)).trimmingCharacters(in: CharacterSet(charactersIn: "\"'“”‘’ "))
+        guard let target = name.contains(".") && !name.contains(" ") ? name : Self.appleApps[name.lowercased()] else { return true }
+        return target == bundleID
     }
 
     /// An app opens on the page it last showed. Steps written as "open Settings, tap General"

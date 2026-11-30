@@ -60,8 +60,18 @@ final class DoItRunner {
             try? await control.swipe(from: CGPoint(x: 40, y: size.height - 3), to: CGPoint(x: size.width - 40, y: size.height - 3), duration: 0.25)
             try? await Task.sleep(for: .seconds(1.2))
         } else {
-            // The card closes as it hands over; give the app behind it a moment to settle.
-            try? await Task.sleep(for: .seconds(0.8))
+            // The card closes as it hands over. The run starts once the card isn't in front, or
+            // after 0.8 s.
+            let size = UIScreen.main.bounds.size
+            let waited = Date()
+            var seen: [String] = []
+            for _ in 0..<8 {
+                let front = (try? await control.app(at: CGPoint(x: size.width / 2, y: size.height / 2)))?.bundleID ?? "nothing"
+                if seen.last != front { seen.append(front) }
+                if front != "dev.alara.phoneuse.chat", !PhoneControl.systemSheets.contains(front), Date().timeIntervalSince(waited) > 0.1 { break }
+                try? await Task.sleep(for: .seconds(0.1))
+            }
+            Lab.log(String(format: "do it: started after %.2f s, in front: ", Date().timeIntervalSince(waited)) + seen.joined(separator: ", "))
         }
         let mark = await control.noted
         let brain = PlanBrain(answer: request.answer, steps: request.steps, log: { Lab.log("do it: \($0)") })

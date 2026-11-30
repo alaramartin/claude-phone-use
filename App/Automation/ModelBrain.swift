@@ -63,6 +63,12 @@ final class PlanBrain: AgentBrain, @unchecked Sendable {
         }
     }
 
+    func needsElements(of bundleID: String, goal: String, history: [AgentStep]) -> Bool {
+        if let scripted { return scripted.needsElements(of: bundleID, goal: goal, history: Array(history[planStart...])) }
+        guard let given else { return true }
+        return ScriptedBrain(steps: given).needsElements(of: bundleID, goal: goal, history: [])
+    }
+
     /// Asks the model for a plan from the request and the screen. Returns an action only when
     /// there is no plan to follow.
     private func plan(goal: String, screen: Screen, history: [AgentStep]) async -> AgentAction? {
