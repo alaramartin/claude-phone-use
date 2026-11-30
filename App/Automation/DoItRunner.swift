@@ -65,6 +65,9 @@ final class DoItRunner {
             if case .wait(0) = step.action { return }
             Lab.log("do it: on \(step.screen.bundleID): \(step.action)" + (step.error.map { ", failed: \($0)" } ?? ""))
         }
+        for line in await control.log.suffix(20) where line.contains("uthoriz") || line.contains("Automation") || line.contains("accessibility") {
+            Lab.log("do it: control: \(line)")
+        }
         let last = steps.last?.action
         Lab.log("do it: finished in \(String(format: "%.1f", Date().timeIntervalSince(started))) s, \(steps.count) steps")
         await report(last)

@@ -86,59 +86,84 @@ actor PhoneControl {
         { error in finish(error.map { .failure($0) } ?? .success(())) }
     }
 
-    func tap(_ point: CGPoint) async throws {
+    /// Runs `body` with the session. When the daemon answers that the app isn't authorized,
+    /// which happens after the app has been suspended, Automation Mode is turned on again and
+    /// `body` runs once more.
+    private func authorized<T>(_ body: (AnyObject) async throws -> T) async throws -> T {
         let session = try await start()
-        try await Self.wait("tap") { DaemonAutomation.swipe(session, from: point, to: point, duration: 0.05, completion: Self.done($0)) }
+        do {
+            return try await body(session)
+        } catch let error as NSError where error.domain == "XCTDaemonErrorDomain" && error.code == 41 {
+            note("not authorized, turning Automation Mode on again")
+            self.session = nil
+            let fresh = try await start()
+            note("Automation Mode on again")
+            return try await body(fresh)
+        }
+    }
+
+    func tap(_ point: CGPoint) async throws {
+        try await authorized { session in
+            try await Self.wait("tap") { DaemonAutomation.swipe(session, from: point, to: point, duration: 0.05, completion: Self.done($0)) }
+        }
     }
 
     func longPress(_ point: CGPoint, seconds: Double = 1) async throws {
-        let session = try await start()
-        try await Self.wait("long press") { DaemonAutomation.swipe(session, from: point, to: point, duration: seconds, completion: Self.done($0)) }
+        try await authorized { session in
+            try await Self.wait("long press") { DaemonAutomation.swipe(session, from: point, to: point, duration: seconds, completion: Self.done($0)) }
+        }
     }
 
     func swipe(from: CGPoint, to: CGPoint, duration: Double = 0.3) async throws {
-        let session = try await start()
-        try await Self.wait("swipe") { DaemonAutomation.swipe(session, from: from, to: to, duration: duration, completion: Self.done($0)) }
+        try await authorized { session in
+            try await Self.wait("swipe") { DaemonAutomation.swipe(session, from: from, to: to, duration: duration, completion: Self.done($0)) }
+        }
     }
 
     func type(_ text: String) async throws {
-        let session = try await start()
-        try await Self.wait("typing", seconds: 15 + Double(text.count) / 10) { DaemonAutomation.type(session, text: text, completion: Self.done($0)) }
+        try await authorized { session in
+            try await Self.wait("typing", seconds: 15 + Double(text.count) / 10) { DaemonAutomation.type(session, text: text, completion: Self.done($0)) }
+        }
     }
 
     /// 1 home, 2 volume up, 3 volume down. The daemon presses at once but holds its reply for
     /// 5 s waiting for a confirmation apps never send, so no reply within a second counts as done.
     func press(_ button: Int) async throws {
-        let session = try await start()
-        do {
-            try await Self.wait("button", seconds: 1) { DaemonAutomation.press(session, button: button, completion: Self.done($0)) }
-        } catch PhoneControlError.timedOut {
-            return
+        try await authorized { session in
+            do {
+                try await Self.wait("button", seconds: 1) { DaemonAutomation.press(session, button: button, completion: Self.done($0)) }
+            } catch PhoneControlError.timedOut {
+                return
+            }
         }
     }
 
     func open(_ bundleID: String) async throws {
-        let session = try await start()
-        try await Self.wait("opening \(bundleID)") { DaemonAutomation.launch(session, bundleID: bundleID, completion: Self.done($0)) }
+        try await authorized { session in
+            try await Self.wait("opening \(bundleID)") { DaemonAutomation.launch(session, bundleID: bundleID, completion: Self.done($0)) }
+        }
     }
 
     func screenshot() async throws -> Data {
-        let session = try await start()
-        return try await Self.wait("screenshot") { finish in
-            DaemonAutomation.screenshot(session) { png, error in
-                if let png { finish(.success(png)) } else { finish(.failure(error ?? PhoneControlError.failed("no screenshot"))) }
+        try await authorized { session in
+            try await Self.wait("screenshot") { finish in
+                DaemonAutomation.screenshot(session) { png, error in
+                    if let png { finish(.success(png)) } else { finish(.failure(error ?? PhoneControlError.failed("no screenshot"))) }
+                }
             }
         }
     }
 
     /// The process in front at a point, and its bundle identifier.
     func app(at point: CGPoint) async throws -> (pid: Int32, bundleID: String) {
-        let session = try await start()
-        let pid: Int32 = try await Self.wait("element at point") { finish in
-            DaemonAutomation.process(atPoint: session, point: point) { pid, error in
-                if pid > 0 { finish(.success(pid)) } else { finish(.failure(error ?? PhoneControlError.failed("no app at that point"))) }
+        let pid: Int32 = try await authorized { session in
+            try await Self.wait("element at point") { finish in
+                DaemonAutomation.process(atPoint: session, point: point) { pid, error in
+                    if pid > 0 { finish(.success(pid)) } else { finish(.failure(error ?? PhoneControlError.failed("no app at that point"))) }
+                }
             }
         }
+        let session = try await start()
         let bundleID: String = (try? await Self.wait("bundle id") { finish in
             DaemonAutomation.bundleID(session, pid: pid) { bundleID, error in
                 if let bundleID { finish(.success(bundleID)) } else { finish(.failure(error ?? PhoneControlError.failed("no bundle id"))) }
@@ -150,7 +175,10 @@ actor PhoneControl {
     /// The accessibility tree of the app with this process identifier. A screen too big to read
     /// in one go, such as the App Library, is read again less deeply.
     func elements(pid: Int32) async throws -> [ScreenElement] {
-        let session = try await start()
+        try await authorized { session in try await elements(session, pid: pid) }
+    }
+
+    private func elements(_ session: AnyObject, pid: Int32) async throws -> [ScreenElement] {
         var lastError: Error = PhoneControlError.failed("no elements")
         for depth in [60, 9] {
             do {
@@ -169,7 +197,6 @@ actor PhoneControl {
         throw lastError
     }
 
-    /// The app in front and everything on its screen.
     /// Reads the app in front. With `only`, an app outside that set isn't read: the screen comes
     /// back with its bundle ID and no elements.
     func readScreen(only: Set<String>? = nil) async throws -> Screen {

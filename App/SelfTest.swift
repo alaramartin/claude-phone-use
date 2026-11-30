@@ -409,7 +409,55 @@ enum SelfTest {
         say("done")
     }
 
+    /// Opens the session in the foreground, goes home, then opens it again from the background
+    /// and reads the home screen, the way a "Do it" request finds the app after it was suspended.
+    static func backgroundSession() async {
+        await MainActor.run { KeepAwake.shared.setOn(true) }
+        let control = PhoneControl.shared
+        do {
+            let first = try await control.readScreen()
+            say("background session: read \(first.bundleID) in the foreground, \(first.elements.count) elements")
+            try await control.press(1)
+            try? await Task.sleep(for: .seconds(3))
+            let state = await MainActor.run { UIApplication.shared.applicationState == .background ? "background" : "not background" }
+            await control.reset()
+            let started = Date()
+            let second = try await control.readScreen(only: [ScriptedBrain.springBoard])
+            say("background session: opened again in the \(state) and read \(second.bundleID) in \(String(format: "%.2f", Date().timeIntervalSince(started))) s")
+        } catch {
+            say("background session: \(error)")
+        }
+        for line in await control.log where line.contains("uthoriz") || line.contains("Automation") { say("background session: " + line) }
+        try? await control.open(Bundle.main.bundleIdentifier ?? "dev.alara.phoneuse")
+        say("done")
+    }
+
+    /// Asks the phone's Automation Mode reader whether the mode is on and whether turning it on
+    /// needs Face ID. It only reads.
+    static func automationState() {
+        let opened = dlopen("/System/Library/PrivateFrameworks/AutomationMode.framework/AutomationMode", RTLD_NOW) != nil
+        guard let type = NSClassFromString("XAMObserver") as? NSObject.Type,
+            let observer = type.perform(NSSelectorFromString("sharedInstance"))?.takeUnretainedValue() as? NSObject
+        else {
+            say("automation state: no XAMObserver, framework opened \(opened)")
+            say("done")
+            return
+        }
+        let on = observer.value(forKey: "automationModeEnabled") as? Bool
+        let needsAuth = observer.value(forKey: "automationModeRequiresAuthentication") as? Bool
+        say("automation state: on \(on.map(String.init) ?? "?"), needs Face ID to turn on \(needsAuth.map(String.init) ?? "?")")
+        say("done")
+    }
+
     static func run() async {
+        if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "amstate" {
+            automationState()
+            return
+        }
+        if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "background" {
+            await backgroundSession()
+            return
+        }
         if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "doit" {
             await doIt()
             return
