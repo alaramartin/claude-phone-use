@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Claude Phone</string>
+    <string name="tile_label">Claude</string>
+    <string name="hands_label">Claude Phone hands</string>
+    <string name="hands_description">Lets the character read the sentence or message it is dropped on, and tap, type, scroll and open apps when you ask it to.</string>
+</resources>
