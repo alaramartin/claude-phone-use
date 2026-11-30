@@ -187,8 +187,11 @@ enum SelfTest {
             say("lockdown StartService mobile_image_mounter: " + lockdownRequest(fd, ["Request": "StartService", "Service": "com.apple.mobile.mobile_image_mounter", "Label": "phoneuse"]))
         }
         close(fd)
-        for host in ["127.0.0.1", "10.0.0.184"] {
+        let hosts = ["127.0.0.1"] + addresses().filter { !$0.host.contains(":") && $0.interface != "lo0" }.map(\.host)
+        for host in hosts {
             let tcp = socket(AF_INET, SOCK_STREAM, 0)
+            var timeout = timeval(tv_sec: 5, tv_usec: 0)
+            setsockopt(tcp, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
             var inet = sockaddr_in()
             inet.sin_family = sa_family_t(AF_INET)
             inet.sin_port = UInt16(62078).bigEndian
@@ -198,6 +201,7 @@ enum SelfTest {
             }
             if result == 0 {
                 say("lockdown tcp \(host): connected; QueryType: " + lockdownRequest(tcp, ["Request": "QueryType", "Label": "phoneuse"]))
+                say("lockdown tcp \(host) GetValue ProductVersion: " + lockdownRequest(tcp, ["Request": "GetValue", "Key": "ProductVersion", "Label": "phoneuse"]))
             } else {
                 say("lockdown tcp \(host): connect failed, errno \(errno) \(String(cString: strerror(errno)))")
             }

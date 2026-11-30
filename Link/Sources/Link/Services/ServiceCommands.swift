@@ -22,6 +22,38 @@ public enum ServiceCommands {
         Tool.commands["shot"] = shot
         Tool.commands["processes"] = processes
         Tool.commands["ax-tree"] = axTree
+        Tool.commands["lockdown"] = lockdown
+    }
+
+    /// `lockdown get <domain|-> <key|->` or `lockdown set <domain> <key> true|false|<string>`:
+    /// lockdownd requests through the trusted remote lockdown service in the RSD list.
+    static func lockdown(_ arguments: [String]) async {
+        await run(arguments) { target, session in
+            let name = "com.apple.mobile.lockdown.remote.trusted"
+            guard let service = session.info.service(name) else { throw CoreDeviceError.serviceNotListed(name) }
+            let raw = try await target.dial(service.port)
+            let (stream, replies) = try await ServiceCheckin.run(on: raw)
+            print("checkin: \(replies.last ?? [:])")
+            let reader = StreamReader(stream)
+            func send(_ request: [String: Any]) async throws -> [String: Any] {
+                try await stream.write(try PlistFraming.frame(request))
+                return try await withTimeout(5, "the lockdown reply") { try await PlistFraming.read(from: reader) }
+            }
+            let rest = target.rest
+            guard let verb = rest.first else {
+                RSDCommands.usage("linktool lockdown get <domain|-> <key|-> | set <domain> <key> <value>")
+                return
+            }
+            var request: [String: Any] = ["Label": "linktool", "Request": verb == "set" ? "SetValue" : "GetValue"]
+            if rest.count > 1, rest[1] != "-" { request["Domain"] = rest[1] }
+            if rest.count > 2, rest[2] != "-" { request["Key"] = rest[2] }
+            if verb == "set", rest.count > 3 {
+                let value = rest[3]
+                request["Value"] = value == "true" ? true as Any : value == "false" ? false as Any : value as Any
+            }
+            print(try await send(request))
+            stream.close()
+        }
     }
 
     struct Target {
