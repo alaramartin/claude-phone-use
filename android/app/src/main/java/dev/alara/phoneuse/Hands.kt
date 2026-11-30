@@ -84,7 +84,10 @@ class Hands : AccessibilityService() {
             fun area(r: Rect) = r.width().toLong() * r.height()
             val labelled = hits.filter { label(it.first) != null }.minByOrNull { area(it.second) }
             val picked = labelled ?: hits.minBy { area(it.second) }
-            if (area(picked.second) * 5 > screenArea * 2) return null
+            if (area(picked.second) * 5 > screenArea * 2) {
+                if (log) Log.i(TAG, "drop ($x, $y) -> only ${picked.first.className} ${picked.second.toShortString()}, too big to be a sentence")
+                return null
+            }
             val text = label(picked.first) ?: subtreeText(picked.first).ifBlank { return null }
             val target = Target(text, picked.second, root.packageName.toString())
             if (log) Log.i(TAG, "drop ($x, $y) -> ${picked.first.className} ${picked.second.toShortString()} “$text”")

@@ -420,8 +420,9 @@ object CharacterController {
         if (add) wm.addView(view, pillParams) else wm.updateViewLayout(view, pillParams)
         main.postDelayed({
             if (pill === view) {
-                val at = IntArray(2).also { view.getLocationOnScreen(it) }
-                Log.i(TAG, "pill at (${at[0]}, ${at[1]}) ${view.width}x${view.height}")
+                val (fx, fy) = view.centerOf(view.edit)
+                val (cx, cy) = view.centerOf(view.close)
+                Log.i(TAG, "pill field ($fx, $fy) close ($cx, $cy)")
             }
         }, 300)
     }
@@ -521,6 +522,7 @@ object CharacterController {
         private val onFocus: () -> Unit,
     ) : LinearLayout(context) {
         val edit: EditText
+        val close: TextView
         private val bubble: TextView
         private val imm = context.getSystemService(InputMethodManager::class.java)
 
@@ -571,7 +573,7 @@ object CharacterController {
                 }
             }
             pillBox.addView(edit, LayoutParams(0, dp(48f).roundToInt(), 1f))
-            val close = TextView(context).apply {
+            close = TextView(context).apply {
                 text = "×"
                 contentDescription = "Close"
                 gravity = Gravity.CENTER
@@ -605,6 +607,11 @@ object CharacterController {
                 leftMargin = dp(12f).roundToInt()
                 rightMargin = dp(12f).roundToInt()
             })
+        }
+
+        fun centerOf(v: View): Pair<Int, Int> {
+            val at = IntArray(2).also { v.getLocationOnScreen(it) }
+            return (at[0] + v.width / 2) to (at[1] + v.height / 2)
         }
 
         fun say(text: String) {
