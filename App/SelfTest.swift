@@ -139,6 +139,72 @@ enum SelfTest {
         say("cellular out to Wi-Fi 10.0.0.184 port 49152: \(await viaInterface(.cellular, "10.0.0.184", 49152))")
     }
 
+    /// One lockdown request over a connected socket: a 4-byte big-endian length, then an XML plist.
+    static func lockdownRequest(_ fd: Int32, _ request: [String: Any]) -> String {
+        guard let body = try? PropertyListSerialization.data(fromPropertyList: request, format: .xml, options: 0) else { return "could not encode" }
+        var length = UInt32(body.count).bigEndian
+        var packet = Data(bytes: &length, count: 4)
+        packet.append(body)
+        let sent = packet.withUnsafeBytes { send(fd, $0.baseAddress, $0.count, 0) }
+        guard sent == packet.count else { return "send failed: \(String(cString: strerror(errno)))" }
+        var timeout = timeval(tv_sec: 4, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+        func read(_ count: Int) -> Data? {
+            var data = Data()
+            var buffer = [UInt8](repeating: 0, count: 65536)
+            while data.count < count {
+                let got = recv(fd, &buffer, min(buffer.count, count - data.count), 0)
+                if got <= 0 { return nil }
+                data.append(buffer, count: got)
+            }
+            return data
+        }
+        guard let header = read(4) else { return "no reply: \(String(cString: strerror(errno)))" }
+        let size = header.reduce(0) { $0 << 8 | Int($1) }
+        guard size < 1_000_000, let reply = read(size) else { return "short reply" }
+        guard let plist = try? PropertyListSerialization.propertyList(from: reply, format: nil) else { return "reply is not a plist" }
+        return "\(plist)".replacingOccurrences(of: "\n", with: " ")
+    }
+
+    /// Can this app reach lockdownd itself, over its Unix socket or its TCP port?
+    static func lockdown() {
+        let fd = socket(AF_UNIX, SOCK_STREAM, 0)
+        var address = sockaddr_un()
+        address.sun_family = sa_family_t(AF_UNIX)
+        let path = "/var/run/lockdown.sock"
+        withUnsafeMutableBytes(of: &address.sun_path) { raw in
+            path.utf8CString.withUnsafeBytes { raw.copyMemory(from: UnsafeRawBufferPointer(rebasing: $0.prefix(raw.count))) }
+        }
+        let connected = withUnsafePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) }
+        }
+        if connected != 0 {
+            say("lockdown unix socket: connect failed, errno \(errno) \(String(cString: strerror(errno)))")
+        } else {
+            say("lockdown unix socket: connected")
+            say("lockdown QueryType: " + lockdownRequest(fd, ["Request": "QueryType", "Label": "phoneuse"]))
+            say("lockdown GetValue ProductVersion: " + lockdownRequest(fd, ["Request": "GetValue", "Key": "ProductVersion", "Label": "phoneuse"]))
+            say("lockdown StartService mobile_image_mounter: " + lockdownRequest(fd, ["Request": "StartService", "Service": "com.apple.mobile.mobile_image_mounter", "Label": "phoneuse"]))
+        }
+        close(fd)
+        for host in ["127.0.0.1", "10.0.0.184"] {
+            let tcp = socket(AF_INET, SOCK_STREAM, 0)
+            var inet = sockaddr_in()
+            inet.sin_family = sa_family_t(AF_INET)
+            inet.sin_port = UInt16(62078).bigEndian
+            inet_pton(AF_INET, host, &inet.sin_addr)
+            let result = withUnsafePointer(to: &inet) {
+                $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { connect(tcp, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+            }
+            if result == 0 {
+                say("lockdown tcp \(host): connected; QueryType: " + lockdownRequest(tcp, ["Request": "QueryType", "Label": "phoneuse"]))
+            } else {
+                say("lockdown tcp \(host): connect failed, errno \(errno) \(String(cString: strerror(errno)))")
+            }
+            close(tcp)
+        }
+    }
+
     static func callback(_ body: (@escaping (Error?) -> Void) -> Void) async -> String {
         await withCheckedContinuation { continuation in
             let once = OnceFlag()
@@ -194,6 +260,11 @@ enum SelfTest {
     }
 
     static func run() async {
+        if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "lockdown" {
+            lockdown()
+            say("done")
+            return
+        }
         if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "automation" {
             await automation()
             return
