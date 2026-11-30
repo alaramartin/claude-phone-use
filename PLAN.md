@@ -306,6 +306,23 @@ The real flow starts in the background: the Ask Claude shortcut runs `AskAboutSc
 
 In the iPad simulator the screen shows "Pair record: missing" and Connect stops at once with "there is no pair record". The test buttons stay hidden until RSD is open. A test record copied into the simulator app's Documents folder is imported into the app's own keychain group and the file is deleted. The simulator does not suspend the app in the background even with the silent sound off (45 s on the home screen with no gap in the heartbeat), so whether the sound keeps the app running can only be seen on the phone.
 
+### Phone control through the phone's UI testing daemon
+
+Claude Phone drives the screen by itself through `testmanagerd`, the daemon Xcode's UI tests use, with no Mac in the path (`App/Automation/DaemonAutomation.m`).
+
+How testmanagerd decides, from the iOS 27.2.1 developer disk image (`usr/libexec/testmanagerd`):
+
+- A process that connects to the `com.apple.dt.testmanagerd.runner` mach service gets a test session. If it has `get-task-allow` (any developer-signed build), the session can use the privileged testing APIs.
+- `-[XCTestSession allowsUITestControl]` is `canSkipAutomationMode || automationModeInterface.isAutomationModeEnabled`. Nothing else is checked: no IDE authorization of the pid and no control session from a Mac.
+- Automation Mode is turned on through `AutomationMode.framework`, whose writer daemon asks for Face ID or the passcode ("Enable UI Automation") the first time. The state lives in `/var/db/com.apple.dt.automationmode/`.
+- The session offers taps and swipes (`synthesizeEvent`), typing (`XCPointerEventPath typeText`), hardware buttons (`performDeviceEvent`), screenshots (`requestScreenshotWithRequest:` with an `XCTScreenshotRequest`), element snapshots, app launch and terminate, and opening URLs.
+
+How the app uses it: it loads `lib_TestingInterop.dylib`, `Testing`, `XCTAutomationSupport`, `XCTestCore`, `XCUIAutomation` and `XCTest` from `/System/Developer` (the app's runpath search paths include the developer disk's folders), takes `+[XCTRunnerDaemonSession sharedSession]`, enables Automation Mode, and calls the session's methods. The session-level replies for events and buttons are `(BOOL, NSError *)`, and the old `_XCT_requestScreenshot…` calls answer "Legacy screen requests are no longer supported".
+
+Measured on the phone on 2026-11-29 (`PHONEUSE_SELFTEST=1 PHONEUSE_SELFTEST_ONLY=automation`): after one approval of the "Enable UI Automation" prompt, Automation Mode came on in 0.1 s, a full screenshot of Claude Phone (1206x2622 PNG) came back in 0.1 s, Home sent the app to the background, a swipe turned the home screen page, a second swipe turned it back, and the launch call brought Claude Phone to the front again. The app kept running in the background on the silent sound.
+
+The developer disk image is mounted by the Mac when it connects and stays mounted until the phone restarts, so after a restart the phone needs the Mac once before testmanagerd exists.
+
 ## Layout
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`. It has three targets: the app, the Chat extension and the Keyboard extension.

@@ -15,10 +15,15 @@
 - (void)typeText:(NSString *)text atOffset:(double)offset typingSpeed:(unsigned long long)speed shouldRedact:(BOOL)redact;
 - (id)initWithName:(NSString *)name interfaceOrientation:(long long)orientation;
 - (void)addPointerEventPath:(id)path;
-- (void)synthesizeEvent:(id)record completion:(void (^)(NSError *))completion;
+- (void)synthesizeEvent:(id)record completion:(void (^)(BOOL, NSError *))completion;
+- (id)initWithUniformTypeIdentifier:(NSString *)uti compressionQuality:(double)quality;
+- (id)initWithScreenID:(long long)screenID rect:(CGRect)rect encoding:(id)encoding;
+- (void)requestScreenshotWithRequest:(id)request withReply:(void (^)(id, NSError *))reply;
+- (NSData *)data;
 + (id)deviceEventWithPage:(unsigned int)page usage:(unsigned int)usage duration:(double)duration;
-- (void)performDeviceEvent:(id)event completion:(void (^)(NSError *))completion;
-- (void)_XCT_requestScreenshotWithReply:(void (^)(NSData *, NSError *))reply;
+- (void)performDeviceEvent:(id)event completion:(void (^)(BOOL, NSError *))completion;
++ (id)mainScreen;
+- (long long)displayID;
 - (void)_XCT_launchApplicationWithBundleID:(NSString *)bundleID arguments:(NSArray *)arguments environment:(NSDictionary *)environment completion:(void (^)(NSError *))completion;
 @end
 
@@ -32,6 +37,8 @@ static NSError *AutomationError(NSString *text) {
 
 + (NSString *)loadFrameworks {
     NSArray<NSString *> *paths = @[
+        @"../usr/lib/lib_TestingInterop.dylib",
+        @"Frameworks/Testing.framework/Testing",
         @"PrivateFrameworks/XCTAutomationSupport.framework/XCTAutomationSupport",
         @"PrivateFrameworks/XCTestCore.framework/XCTestCore",
         @"Frameworks/XCUIAutomation.framework/XCUIAutomation",
@@ -82,7 +89,9 @@ static NSError *AutomationError(NSString *text) {
 
 + (void)send:(id)session record:(id)record completion:(void (^)(NSError *))completion {
     @try {
-        [session synthesizeEvent:record completion:^(NSError *error) { completion(error); }];
+        [session synthesizeEvent:record completion:^(BOOL done, NSError *error) {
+            completion(done ? nil : (error ?: AutomationError(@"the daemon did not perform the event")));
+        }];
     } @catch (NSException *exception) {
         completion(AutomationError([NSString stringWithFormat:@"%@: %@", exception.name, exception.reason]));
     }
@@ -109,7 +118,9 @@ static NSError *AutomationError(NSString *text) {
     unsigned int usage = button == 2 ? 0xE9 : button == 3 ? 0xEA : 0x40;
     id event = [NSClassFromString(@"XCDeviceEvent") deviceEventWithPage:0x0C usage:usage duration:0];
     @try {
-        [session performDeviceEvent:event completion:^(NSError *error) { completion(error); }];
+        [session performDeviceEvent:event completion:^(BOOL done, NSError *error) {
+            completion(done ? nil : (error ?: AutomationError(@"the daemon did not press the button")));
+        }];
     } @catch (NSException *exception) {
         completion(AutomationError([NSString stringWithFormat:@"%@: %@", exception.name, exception.reason]));
     }
@@ -117,7 +128,17 @@ static NSError *AutomationError(NSString *text) {
 
 + (void)screenshot:(id)session completion:(void (^)(NSData *, NSError *))completion {
     @try {
-        [[session daemonProxy] _XCT_requestScreenshotWithReply:^(NSData *data, NSError *error) { completion(data, error); }];
+        long long screenID = 0;
+        @try {
+            screenID = [[NSClassFromString(@"XCUIScreen") mainScreen] displayID];
+        } @catch (NSException *exception) {
+            screenID = 0;
+        }
+        id encoding = [[NSClassFromString(@"XCTImageEncoding") alloc] initWithUniformTypeIdentifier:@"public.png" compressionQuality:1];
+        id request = [[NSClassFromString(@"XCTScreenshotRequest") alloc] initWithScreenID:screenID rect:CGRectNull encoding:encoding];
+        [session requestScreenshotWithRequest:request withReply:^(id image, NSError *error) {
+            completion([image respondsToSelector:@selector(data)] ? [image data] : nil, error);
+        }];
     } @catch (NSException *exception) {
         completion(nil, AutomationError([NSString stringWithFormat:@"%@: %@", exception.name, exception.reason]));
     }
