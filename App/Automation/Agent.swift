@@ -281,6 +281,8 @@ struct Agent {
 /// Try the card". It knows open, tap, long press, type, scroll, swipe, go home, go back and wait.
 struct ScriptedBrain: AgentBrain {
     static let springBoard = "com.apple.springboard"
+    /// How a tap on a switch is described, which the check after it goes by.
+    static let switchTap = "the switch for"
     /// Search pulled down from the home screen runs as its own app.
     static let search = "com.apple.Spotlight"
     /// Apple's apps by the name under their icons.
@@ -400,9 +402,16 @@ struct ScriptedBrain: AgentBrain {
             // that spot is ruled out and the looking goes on, up to two misses.
             var missed: [CGPoint] = []
             for (index, step) in tries.enumerated() {
-                guard case .tap(let point, _) = step.action, !backTap(step) else { continue }
+                guard case .tap(let point, let what) = step.action, !backTap(step) else { continue }
                 let after = index + 1 < tries.count ? tries[index + 1].screen : screen
-                if Agent.looks(step.screen) != Agent.looks(after) { return finished }
+                // A switch tap counts only when the switch changed, since the page around it
+                // can change for other reasons.
+                if what.hasPrefix(Self.switchTap) {
+                    let value = { (screen: Screen) in screen.visible.first { $0.typeName == "switch" && $0.frame.contains(point) }?.value }
+                    if value(step.screen) != value(after) { return finished }
+                } else if Agent.looks(step.screen) != Agent.looks(after) {
+                    return finished
+                }
                 missed.append(point)
             }
             if missed.count >= 2 { return .fail("tapping \"\(wanted)\" changed nothing on the screen") }
@@ -445,9 +454,25 @@ struct ScriptedBrain: AgentBrain {
             func hidden(_ element: ScreenElement) -> Bool {
                 !fields.contains(element.typeName) && element.center.y > floor && !bars.contains { $0.frame.contains(element.center) && $0.frame.height < 120 && element.frame.height < $0.frame.height }
             }
+            // A row with a switch flips only from the switch itself at the row's right end; its
+            // words alone don't take the tap.
+            func toggle(for target: ScreenElement) -> CGPoint? {
+                let switches = screen.visible.filter { $0.typeName == "switch" && abs($0.center.y - target.center.y) < 12 }
+                let points = switches.filter { $0.frame.width < 120 }.map(\.center)
+                    + switches.filter { $0.frame.width >= 120 }.map { CGPoint(x: $0.frame.maxX - 40, y: $0.center.y) }
+                return points.first { point in !missed.contains { abs($0.x - point.x) < 12 && abs($0.y - point.y) < 12 } }
+            }
             if let target = exact.first(where: { $0.isActionable }) {
                 if hidden(target), nudges < 2 {
                     return .swipe(from: CGPoint(x: middle.x, y: size.height * 0.6), to: CGPoint(x: middle.x, y: size.height * 0.35), what: "nudge up to bring \"\(target.text)\" into the open")
+                }
+                if let point = toggle(for: target) {
+                    // A switch already the way the request asks for is left as it is.
+                    let ask = goal.lowercased()
+                    let state = screen.visible.first { $0.typeName == "switch" && $0.frame.contains(point) }?.value
+                    if state == "0", ["turn off", "switch off", "disable", "stop "].contains(where: ask.contains) { return finished }
+                    if state == "1", ["turn on", "switch on", "enable"].contains(where: ask.contains) { return finished }
+                    return .tap(point, what: "\(Self.switchTap) \"\(wanted)\"")
                 }
                 return .tap(target.center, what: "\"\(target.text)\"")
             }
