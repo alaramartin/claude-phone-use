@@ -1,3 +1,3 @@
-<video src="video/demo_videos/claude-phone-ios-v3.mp4" controls muted playsinline width="100%"></video>
+https://github.com/user-attachments/assets/e564bf79-ee57-48e6-ab98-a1666c99d94c
 
-<video src="video/demo_videos/claude-phone-android-v3.mp4" controls muted playsinline width="100%"></video>
+https://github.com/user-attachments/assets/78e84567-c1e6-4da0-aeb5-9282ec565359
