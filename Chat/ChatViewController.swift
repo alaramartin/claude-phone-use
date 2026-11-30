@@ -505,9 +505,12 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     }
 
     private func doIt(question: String, answer: String) {
+        let tapped = Date()
         Task { @MainActor in
             let steps = await claudeSteps()
-            handOver(DoIt.Request(question: question, answer: answer, created: Date(), steps: steps))
+            let written = Date()
+            handOver(DoIt.Request(question: question, answer: answer, created: written, steps: steps,
+                                  tapped: tapped, stepsSeconds: steps == nil ? nil : written.timeIntervalSince(tapped)))
         }
     }
 

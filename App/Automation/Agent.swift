@@ -40,6 +40,8 @@ struct AgentStep {
     var action: AgentAction
     var error: String?
     var readSeconds: Double = 0
+    /// How long each screen read took before this step was decided.
+    var reads: [Double] = []
     var actSeconds: Double = 0
 }
 
@@ -60,14 +62,16 @@ struct Agent {
     func run(goal: String, brain: AgentBrain, onStep: (AgentStep) async -> Void = { _ in }) async -> [AgentStep] {
         var history: [AgentStep] = []
         var unchanged: Screen?
+        var reads: [Double] = []
         for _ in 0..<maxSteps {
-            let screen: Screen
+            var screen: Screen
             let readStart = Date()
+            let previous = history.last { $0.action != .wait(0) }
             if let unchanged {
                 screen = unchanged
             } else {
                 do {
-                    screen = try await settledScreen(after: history.last { $0.action != .wait(0) }?.action)
+                    screen = try await freshScreen(after: previous, reads: &reads)
                 } catch {
                     let step = AgentStep(screen: Screen(bundleID: "", elements: [], size: .zero), action: .fail("could not read the screen: \(error)"))
                     history.append(step)
@@ -82,17 +86,29 @@ struct Agent {
                 await onStep(step)
                 return history
             }
-            var action = await brain.next(goal: goal, screen: screen, history: history)
-            // The same action twice already, on the same screen, means it isn't getting anywhere.
-            let acted = history.filter { $0.action != .wait(0) }.suffix(2)
-            if !action.isFinal, action != .wait(0), acted.count == 2,
-                acted.allSatisfy({ $0.action == action && Self.looks($0.screen) == Self.looks(screen) }) {
-                action = .fail("the same step did nothing three times: \(action)")
+            var action = await decide(goal: goal, brain: brain, screen: screen, history: history)
+            // A tap aimed at a screen that may still be moving goes ahead once the element under
+            // the point is where the read had it; otherwise the screen is read and decided again.
+            if let previous, Self.moves(previous.action) {
+                for _ in 0..<3 {
+                    guard let point = Self.point(of: action) else { break }
+                    if await isSteady(screen, at: point) { break }
+                    try? await Task.sleep(for: .seconds(0.3))
+                    let started = Date()
+                    guard let again = try? await control.readScreen(only: onlyApps) else { break }
+                    reads.append(Date().timeIntervalSince(started))
+                    if Self.layout(again) == Self.layout(screen) { break }
+                    screen = again
+                    if let onlyApps, !onlyApps.contains(screen.bundleID) { action = .wait(0); break }
+                    action = await decide(goal: goal, brain: brain, screen: screen, history: history)
+                }
             }
             // A wait of zero changes nothing on screen, so the next decision reuses this read.
             unchanged = action == .wait(0) ? screen : nil
             var step = AgentStep(screen: screen, action: action)
             step.readSeconds = Date().timeIntervalSince(readStart)
+            step.reads = reads
+            reads = []
             let actStart = Date()
             if !action.isFinal {
                 do {
@@ -118,20 +134,60 @@ struct Agent {
         return history
     }
 
-    /// Reads the screen. After a tap or anything else that changes screens, it reads again until
-    /// two reads in a row agree, since a new screen keeps moving while it loads: a row read
-    /// during that time is somewhere else by the time it is tapped.
-    private func settledScreen(after action: AgentAction?) async throws -> Screen {
-        var screen = try await control.readScreen(only: onlyApps)
+    private func decide(goal: String, brain: AgentBrain, screen: Screen, history: [AgentStep]) async -> AgentAction {
+        let action = await brain.next(goal: goal, screen: screen, history: history)
+        // The same action twice already, on the same screen, means it isn't getting anywhere.
+        let acted = history.filter { $0.action != .wait(0) }.suffix(2)
+        if !action.isFinal, action != .wait(0), acted.count == 2,
+            acted.allSatisfy({ $0.action == action && Self.looks($0.screen) == Self.looks(screen) }) {
+            return .fail("the same step did nothing three times: \(action)")
+        }
+        return action
+    }
+
+    /// Actions after which the screen keeps moving for a moment.
+    static func moves(_ action: AgentAction) -> Bool {
         switch action {
+        case .tap, .longPress, .open, .home, .swipe: return true
+        default: return false
+        }
+    }
+
+    static func point(of action: AgentAction) -> CGPoint? {
+        switch action {
+        case .tap(let point, _), .longPress(let point, _): return point
+        default: return nil
+        }
+    }
+
+    /// Whether the element under the point, read on its own, is at the place the screen read had
+    /// an element of its kind.
+    private func isSteady(_ screen: Screen, at point: CGPoint) async -> Bool {
+        guard let now = try? await control.element(at: point) else { return false }
+        return screen.elements.contains { element in
+            element.type == now.type && element.text == now.text
+                && abs(element.frame.minX - now.frame.minX) < 2 && abs(element.frame.minY - now.frame.minY) < 2
+                && abs(element.frame.width - now.frame.width) < 2 && abs(element.frame.height - now.frame.height) < 2
+        }
+    }
+
+    /// Reads the screen. After a tap or anything else that changes screens, a read that still
+    /// shows the screen from before is taken again, twice at most, since the new one can take a
+    /// moment to come up.
+    private func freshScreen(after previous: AgentStep?, reads: inout [Double]) async throws -> Screen {
+        var started = Date()
+        var screen = try await control.readScreen(only: onlyApps)
+        reads.append(Date().timeIntervalSince(started))
+        guard let previous else { return screen }
+        switch previous.action {
         case .tap, .longPress, .open, .home: break
         default: return screen
         }
-        for _ in 0..<3 {
+        for _ in 0..<2 where Self.looks(screen) == Self.looks(previous.screen) {
             try? await Task.sleep(for: .seconds(0.4))
-            let again = try await control.readScreen(only: onlyApps)
-            if Self.layout(again) == Self.layout(screen) { return again }
-            screen = again
+            started = Date()
+            screen = try await control.readScreen(only: onlyApps)
+            reads.append(Date().timeIntervalSince(started))
         }
         return screen
     }
@@ -183,9 +239,9 @@ struct Agent {
 
     private func settle(after action: AgentAction) -> Double {
         switch action {
-        case .home, .open: return 1.5
-        case .tap, .longPress: return 1.0
-        case .swipe: return 0.8
+        case .home, .open: return 0.8
+        case .tap, .longPress: return 0.35
+        case .swipe: return 0.5
         case .type: return 0.5
         case .wait, .done, .fail: return 0
         }

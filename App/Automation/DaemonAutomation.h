@@ -46,6 +46,8 @@ NS_ASSUME_NONNULL_BEGIN
 
 /// The process that owns the element at a screen point, which is the app in front there.
 + (void)processAtPoint:(id)session point:(CGPoint)point completion:(void (^)(int pid, NSError * _Nullable error))completion;
+/// The element at a point, read on its own without its children.
++ (void)nodeAtPoint:(id)session point:(CGPoint)point completion:(void (^)(NSDictionary<NSString *, id> * _Nullable node, NSError * _Nullable error))completion;
 
 /// Sends the reason and stack of every Objective-C exception thrown in this process to `log`.
 + (void)logExceptions:(void (^)(NSString *line))log;

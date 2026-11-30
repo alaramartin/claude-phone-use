@@ -23,6 +23,9 @@ actor PhoneControl {
     static let shared = PhoneControl()
 
     private var session: AnyObject?
+    private var opening: Task<AnyObject, Error>?
+    /// Bundle identifiers of the processes seen so far.
+    private var bundleIDs: [Int32: String] = [:]
     private(set) var log: [String] = []
 
     private func note(_ line: String) {
@@ -37,9 +40,18 @@ actor PhoneControl {
             && FileManager.default.fileExists(atPath: "/System/Developer/Library/Frameworks/XCUIAutomation.framework/XCUIAutomation")
     }
 
-    /// Opens the session and turns Automation Mode on, once.
+    /// Opens the session and turns Automation Mode on, once. Calls made while it opens wait for it.
     func start() async throws -> AnyObject {
         if let session { return session }
+        if let opening { return try await opening.value }
+        let task = Task { try await self.open() }
+        opening = task
+        defer { opening = nil }
+        return try await task.value
+    }
+
+    private func open() async throws -> AnyObject {
+        let started = Date()
         guard Self.developerDiskMounted else { throw PhoneControlError.developerDiskMissing }
         let loaded = DaemonAutomation.loadFrameworks()
         note("frameworks: " + loaded)
@@ -54,17 +66,20 @@ actor PhoneControl {
         }
         lines.forEach(note)
         guard let opened else { throw PhoneControlError.noSession(loaded) }
+        let sessionSeconds = Date().timeIntervalSince(started)
         do {
             try DaemonAutomation.enableMode(opened)
         } catch {
             throw PhoneControlError.failed("Automation Mode did not turn on: \(error.localizedDescription)")
         }
+        let modeSeconds = Date().timeIntervalSince(started)
         do {
             try await Self.wait("loading accessibility", seconds: 40) { DaemonAutomation.loadAccessibility(opened, completion: Self.done($0)) }
             note("accessibility loaded")
         } catch {
             note("accessibility did not load: \(error)")
         }
+        note(String(format: "Automation Mode on: session %.2f s, mode %.2f s, accessibility %.2f s", sessionSeconds, modeSeconds, Date().timeIntervalSince(started)))
         session = opened
         return opened
     }
@@ -193,13 +208,26 @@ actor PhoneControl {
                 }
             }
         }
+        if let known = bundleIDs[pid] { return (pid, known) }
         let session = try await start()
         let bundleID: String = (try? await Self.wait("bundle id") { finish in
             DaemonAutomation.bundleID(session, pid: pid) { bundleID, error in
                 if let bundleID { finish(.success(bundleID)) } else { finish(.failure(error ?? PhoneControlError.failed("no bundle id"))) }
             }
         }) ?? "pid \(pid)"
+        if !bundleID.hasPrefix("pid ") { bundleIDs[pid] = bundleID }
         return (pid, bundleID)
+    }
+
+    /// The element at a point, without its children.
+    func element(at point: CGPoint) async throws -> ScreenElement {
+        try await authorized { session in
+            try await Self.wait("element at point") { finish in
+                DaemonAutomation.node(atPoint: session, point: point) { node, error in
+                    if let node { finish(.success(ScreenElement(node))) } else { finish(.failure(error ?? PhoneControlError.failed("no element at that point"))) }
+                }
+            }
+        }
     }
 
     /// The accessibility tree of the app with this process identifier. A screen too big to read

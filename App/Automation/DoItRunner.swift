@@ -41,7 +41,9 @@ final class DoItRunner {
     private func takeRequest(cameForward: Bool) {
         guard !isRunning, let request = DoIt.take() else { return }
         DoIt.post(DoIt.taken)
-        Lab.log("do it: took \"\(request.question)\"" + (cameForward ? ", the card opened the app" : ""))
+        Lab.log("do it: took \"\(request.question)\"" + (cameForward ? ", the card opened the app" : "")
+            + (request.tapped.map { String(format: ", %.1f s after the tap", Date().timeIntervalSince($0)) } ?? "")
+            + (request.stepsSeconds.map { String(format: ", Claude wrote the steps in %.1f s", $0) } ?? ""))
         isRunning = true
         sleepTimer?.cancel()
         KeepAwake.shared.setOn(true)
@@ -65,9 +67,11 @@ final class DoItRunner {
         let started = Date()
         let steps = await Agent(maxSteps: 30, onlyApps: onlyApps).run(goal: request.question, brain: brain) { step in
             if case .wait(0) = step.action { return }
-            Lab.log("do it: on \(step.screen.bundleID): \(step.action)" + (step.error.map { ", failed: \($0)" } ?? ""))
+            Lab.log("do it: on \(step.screen.bundleID): \(step.action)" + (step.error.map { ", failed: \($0)" } ?? "")
+                + String(format: " [decided in %.2f s, reads ", step.readSeconds) + step.reads.map { String(format: "%.2f", $0) }.joined(separator: " ")
+                + String(format: ", act %.2f s]", step.actSeconds))
             if self.showScreens {
-                let fields = step.screen.visible.filter { ["searchfield", "textfield", "button", "key"].contains($0.typeName) && !$0.text.contains("→") }
+                let fields = step.screen.visible.filter { (["searchfield", "textfield", "button", "key"].contains($0.typeName) || $0.center.y < 200) && !$0.text.contains("→") }
                 Lab.log("do it: fields: " + fields.map { "\($0.typeName) \($0.label ?? "-") [\($0.value ?? "-")] at \(Int($0.center.x)),\(Int($0.center.y))\($0.focused ? " focused" : "")" }.joined(separator: "; "))
             }
         }

@@ -11,6 +11,10 @@ enum DoIt {
         var created: Date
         /// The steps Claude wrote for it, when the card's chat is claude.ai.
         var steps: [String]? = nil
+        /// When Do it was tapped in the card.
+        var tapped: Date? = nil
+        /// How long claude.ai took to write the steps.
+        var stepsSeconds: Double? = nil
     }
 
     /// Posted by the card when it has stored a request.

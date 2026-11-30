@@ -238,9 +238,12 @@ static NSError *AutomationError(NSString *text) {
 }
 
 static NSArray *SnapshotAttributes(void) {
-    NSArray<NSString *> *names = @[@"Children", @"Label", @"Value", @"Frame", @"ElementType", @"Identifier",
-                                   @"PlaceholderValue", @"Title", @"Enabled", @"HasFocus", @"Selected", @"IsVisible",
-                                   @"ElementBaseType", @"IsUserInteractionEnabled", @"Traits"];
+    // Only what Flatten reads. Each extra attribute is fetched for every element of the tree.
+    NSArray<NSString *> *names = getenv("PHONEUSE_ALL_ATTRIBUTES")
+        ? @[@"Children", @"Label", @"Value", @"Frame", @"ElementType", @"Identifier", @"PlaceholderValue", @"Title",
+            @"Enabled", @"HasFocus", @"Selected", @"IsVisible", @"ElementBaseType", @"IsUserInteractionEnabled", @"Traits"]
+        : @[@"Children", @"Label", @"Value", @"Frame", @"ElementType", @"Identifier", @"PlaceholderValue",
+            @"Enabled", @"HasFocus", @"Selected"];
     NSMutableArray *attributes = [NSMutableArray array];
     for (NSString *name in names) {
         NSString *symbol = [@"XC_kAXXCAttribute" stringByAppendingString:name];
@@ -322,6 +325,24 @@ static void Flatten(id snapshot, NSInteger depth, NSMutableArray<NSDictionary *>
         }];
     } @catch (NSException *exception) {
         completion(0, AutomationError([NSString stringWithFormat:@"%@: %@", exception.name, exception.reason]));
+    }
+}
+
++ (void)nodeAtPoint:(id)session point:(CGPoint)point completion:(void (^)(NSDictionary<NSString *, id> *, NSError *))completion {
+    @try {
+        [session requestElementAtPoint:point reply:^(id element, NSError *error) {
+            if (!element) { completion(nil, error ?: AutomationError(@"no element at that point")); return; }
+            NSDictionary *parameters = @{@"maxDepth": @0, @"maxChildren": @0, @"maxArrayCount": @(INT_MAX), @"traverseFromParentsToChildren": @YES};
+            [session requestSnapshotForElement:element attributes:SnapshotAttributes() parameters:parameters reply:^(id result, NSError *snapshotError) {
+                id root = SafeValue(result, @selector(rootElementSnapshot)) ?: result;
+                if (!root) { completion(nil, snapshotError ?: AutomationError(@"the daemon sent no snapshot")); return; }
+                NSMutableArray *nodes = [NSMutableArray array];
+                Flatten(root, 0, nodes);
+                completion(nodes.firstObject, nil);
+            }];
+        }];
+    } @catch (NSException *exception) {
+        completion(nil, AutomationError([NSString stringWithFormat:@"%@: %@", exception.name, exception.reason]));
     }
 }
 
