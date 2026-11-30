@@ -1,7 +1,7 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
 import { loadFont } from "@remotion/google-fonts/Roboto";
-import { CREAM, FPS, Mascot, mix, ORANGE, ramp, settle, Touch, typed } from "../lib";
+import { ClaudeTap, CREAM, FPS, inControl, Mascot, mix, ORANGE, ramp, settle, Touch, typed } from "../lib";
 import { Pixel } from "../Phones";
 import { Cue, keyCues, Look, LOOKS, Outro, Sounds, Stage } from "../Stage";
 
@@ -56,9 +56,12 @@ export const ANDROID_SECONDS = T.end;
 const CELL = 4.4;
 const MW = 14 * CELL;
 const MH = 9 * CELL;
-const BUBBLE_Y = 770;
+const TARGET_Y = 596;
+const LATER = ["I booked a table at Luca", "Outside, if it stays warm", "Running a bit late though", "Let me know!"].map((text, i) => ({ text, y: TARGET_Y + 44 * (i + 1) }));
+const OUT_Y = TARGET_Y + 44 * 4;
+const SHIFT = 48;
 const HOME = { x: 324, y: 816 - MH };
-const PERCH = { x: 236, y: BUBBLE_Y - MH + 1 };
+const PERCH = { x: 236, y: TARGET_Y - MH + 1 };
 
 const StatusBar: React.FC = () => (
   <div style={{ position: "absolute", left: 0, top: 0, width: W, height: 27, fontFamily: ROBOTO, zIndex: 20 }}>
@@ -95,22 +98,29 @@ const Header: React.FC = () => (
   </div>
 );
 
-const Bubble: React.FC<{ text: string; out?: boolean; y: number; opacity?: number; dx?: number }> = ({ text, out, y, opacity = 1, dx = 0 }) => (
+const Bubble: React.FC<{ text: string; out?: boolean; y: number; opacity?: number; dx?: number; first?: boolean; last?: boolean }> = ({
+  text,
+  out,
+  y,
+  opacity = 1,
+  dx = 0,
+  first = true,
+  last = true,
+}) => (
   <div
     style={{
       position: "absolute",
       top: y,
       [out ? "right" : "left"]: 8,
-      height: 40,
-      borderRadius: 20,
-      padding: "0 16px",
-      display: "flex",
-      alignItems: "center",
+      boxSizing: "border-box",
+      whiteSpace: "nowrap",
+      borderRadius: out ? 20 : `${first ? 20 : 4}px 20px 20px ${last ? 20 : 4}px`,
+      padding: "9px 16px",
+      lineHeight: "22px",
       background: out ? "#DDE2F9" : "#F1F0F7",
       fontSize: 16.5,
       color: TEXT,
       fontFamily: ROBOTO,
-      whiteSpace: "nowrap",
       opacity,
       transform: `translateX(${dx}px)`,
     }}
@@ -211,7 +221,7 @@ const Gboard: React.FC<{ down?: string }> = ({ down }) => {
     <div style={{ width: w, height: 46, borderRadius: 7, background: bg, display: "flex", alignItems: "center", justifyContent: "center", color, fontSize: 14 }}>{content}</div>
   );
   return (
-    <div style={{ position: "absolute", left: 0, bottom: 0, width: W, height: 300, background: "#EEF0F8", fontFamily: ROBOTO, paddingTop: 44 }}>
+    <div style={{ position: "absolute", left: 0, bottom: 0, width: W, height: 290, background: "#EEF0F8", fontFamily: ROBOTO, paddingTop: 36 }}>
       {KEY_ROWS.map((r, i) => (
         <div key={i} style={{ display: "flex", justifyContent: "center", gap: 5, marginBottom: 9 }}>
           {i === 2 &&
@@ -261,13 +271,13 @@ const keyDown = (text: string, t: number, start: number, cps: number, enter: num
 export const AndroidScreen: React.FC<{ t: number }> = ({ t }) => {
   // Character position: home, dragged to the message, carried up when the reply arrives, walked home.
   const dragP = ramp(t, T.drag, T.drop, (x) => x * x * (3 - 2 * x));
-  const lift = settle(t, T.sent, 0.4) * 48;
+  const lift = settle(t, T.sent, 0.4) * SHIFT;
   const walkP = ramp(t, T.walk, T.home, (x) => x);
   let cx = mix(HOME.x, PERCH.x, dragP);
   let cy = mix(HOME.y, PERCH.y, dragP) - (dragP > 0 ? lift : 0);
   if (t >= T.walk) {
     cx = mix(PERCH.x, HOME.x, walkP);
-    cy = mix(PERCH.y - 48, HOME.y, walkP);
+    cy = mix(PERCH.y - SHIFT, HOME.y, walkP);
   }
   const held = t >= T.grab && t < T.drop + 0.05;
   const walking = (t >= T.drag && t < T.drop) || (t >= T.walk && t < T.home);
@@ -287,14 +297,18 @@ export const AndroidScreen: React.FC<{ t: number }> = ({ t }) => {
   const composer = t >= T.filled && t < T.sent ? REPLY : "";
   const sentP = settle(t, T.sent, 0.4);
   const explain = settle(t, T.explain, 0.3);
+  const pillTop = cy - 46;
   const replyText = t >= T.sent ? "Sent." : "I typed “Yes, I'm in! See you then.” into the reply box. Say “send it” when you want it sent.";
 
   return (
     <div style={{ position: "absolute", inset: 0, background: "#F8F9FF", fontFamily: ROBOTO }}>
       <Header />
       <StatusBar />
-      <Bubble text={INCOMING} y={BUBBLE_Y - sentP * 48} />
-      {sentP > 0 && <Bubble text={REPLY} out y={BUBBLE_Y + (1 - sentP) * 30} opacity={sentP} />}
+      <Bubble text={INCOMING} y={TARGET_Y - sentP * SHIFT} last={false} />
+      {LATER.map((m, i) => (
+        <Bubble key={m.text} text={m.text} y={m.y - sentP * SHIFT} first={false} last={i === LATER.length - 1} />
+      ))}
+      {sentP > 0 && <Bubble text={REPLY} out y={OUT_Y + (1 - sentP) * 30} opacity={sentP} />}
       <Composer text={composer} />
 
       {/* The character and its shadow. */}
@@ -325,7 +339,7 @@ export const AndroidScreen: React.FC<{ t: number }> = ({ t }) => {
             style={{
               position: "absolute",
               left: 18,
-              top: 379,
+              top: pillTop,
               width: 287,
               height: 38,
               borderRadius: 19,
@@ -352,7 +366,7 @@ export const AndroidScreen: React.FC<{ t: number }> = ({ t }) => {
               style={{
                 position: "absolute",
                 left: 26,
-                top: 425,
+                top: pillTop - 8,
                 width: t >= T.sent ? undefined : 271,
                 borderRadius: 14,
                 background: CREAM,
@@ -362,7 +376,7 @@ export const AndroidScreen: React.FC<{ t: number }> = ({ t }) => {
                 lineHeight: 1.32,
                 color: TEXT,
                 opacity: explain,
-                transform: `translateY(${(1 - explain) * -6}px)`,
+                transform: `translateY(calc(-100% + ${(1 - explain) * 6}px))`,
               }}
             >
               {replyText}
@@ -371,12 +385,17 @@ export const AndroidScreen: React.FC<{ t: number }> = ({ t }) => {
         </div>
       )}
       <div style={{ position: "absolute", inset: 0, zIndex: 45 }}>
-        <Touch x={170} y={398} on={ramp(t, T.tapPill - 0.15, T.tapPill) * (1 - ramp(t, T.tapPill + 0.15, T.tapPill + 0.3))} />
-        <Touch x={287} y={398} on={ramp(t, T.close - 0.15, T.close) * (1 - ramp(t, T.close + 0.15, T.close + 0.3))} />
+        <Touch x={170} y={pillTop + 19} on={ramp(t, T.tapPill - 0.15, T.tapPill) * (1 - ramp(t, T.tapPill + 0.15, T.tapPill + 0.3))} />
+        <Touch x={287} y={pillTop + 19} on={ramp(t, T.close - 0.15, T.close) * (1 - ramp(t, T.close + 0.15, T.close + 0.3))} />
+      </div>
+
+      <div style={{ position: "absolute", inset: 0, zIndex: 45 }}>
+        <ClaudeTap x={190} y={853} since={t - T.filled} />
+        <ClaudeTap x={375} y={853} since={t - T.sent + 0.2} />
       </div>
 
       {kb > 0 && (
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 300, zIndex: 50, transform: `translateY(${(1 - kb) * 310}px)` }}>
+        <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 290, zIndex: 50, transform: `translateY(${(1 - kb) * 300}px)` }}>
           <Gboard down={down} />
         </div>
       )}
@@ -390,9 +409,11 @@ export const androidCues = (): Cue[] => [
   { t: T.grab, src: "tap", vol: 0.24 },
   ...keyCues(ASK1, T.type1, T.cps1),
   { t: T.enter1, src: "key" },
+  { t: T.filled, src: "tap", vol: 0.2 },
   { t: T.tapPill, src: "tap" },
   ...keyCues(ASK2, T.type2, T.cps2),
   { t: T.enter2, src: "key" },
+  { t: T.sent - 0.2, src: "tap", vol: 0.2 },
   { t: T.sent, src: "ding" },
   { t: T.close, src: "tap" },
 ];
@@ -400,8 +421,12 @@ export const androidCues = (): Cue[] => [
 export const AndroidDemo: React.FC<{ look: Look; at?: number }> = ({ look, at }) => {
   const frame = useCurrentFrame();
   const t = at ?? frame / FPS;
+  const control = inControl(t, [
+    [T.enter1 + 0.05, T.filled + 0.45],
+    [T.enter2 + 0.05, T.sent + 0.45],
+  ]);
   return (
-    <Stage look={look}>
+    <Stage look={look} control={control} t={t} font={ROBOTO}>
       <Pixel dark={LOOKS[look].dark}>
         <AndroidScreen t={t} />
       </Pixel>

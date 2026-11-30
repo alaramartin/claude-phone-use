@@ -1,10 +1,10 @@
 import React from "react";
 import { useCurrentFrame } from "remotion";
-import { FPS, mix, ramp, settle, Touch, typed } from "../lib";
+import { ClaudeTap, FPS, inControl, mix, ramp, settle, Touch, typed } from "../lib";
 import { IPhone } from "../Phones";
 import { Cue, keyCues, Look, LOOKS, Outro, Sounds, Stage } from "../Stage";
 import { Banner, Card, Entry, HomeScreen, Keyboard, SETTINGS_ICON, SF, StatusBar, W, H } from "./Parts";
-import { BatteryHealthPage, BatteryPage, SettingsHome } from "./Settings";
+import { BATTERY_HEALTH_ROW_Y, BATTERY_ROW_Y, BatteryHealthPage, BatteryPage, SettingsHome } from "./Settings";
 import { ASK_CONTROL, ControlCenter } from "./ControlCenter";
 
 const QUESTION = "how do i check my battery health";
@@ -129,6 +129,8 @@ export const IOSScreen: React.FC<{ t: number }> = ({ t }) => {
       <div style={{ position: "absolute", inset: 0, zIndex: 60 }}>
         <Touch x={mix(350, 344, swipeP)} y={mix(16, 236, swipeP)} on={ramp(t, T.swipe - 0.12, T.swipe) * (1 - ramp(t, T.swipe + 0.38, T.swipe + 0.52))} />
         <Touch x={ASK_CONTROL.x} y={ASK_CONTROL.y} on={ramp(t, T.ccTap - 0.15, T.ccTap) * (1 - ramp(t, T.ccTap + 0.15, T.ccTap + 0.3))} />
+        <ClaudeTap x={230} y={BATTERY_ROW_Y} since={t - T.batteryTap} />
+        <ClaudeTap x={230} y={BATTERY_HEALTH_ROW_Y} since={t - T.healthTap} />
       </div>
 
       {bannerIn > 0 && opened < 1 && (
@@ -218,8 +220,9 @@ export const iosCues = (): Cue[] => [
 export const IOSDemo: React.FC<{ look: Look; at?: number }> = ({ look, at }) => {
   const frame = useCurrentFrame();
   const t = at ?? frame / FPS;
+  const control = inControl(t, [[T.dismiss, T.healthPush + 0.7]]);
   return (
-    <Stage look={look}>
+    <Stage look={look} control={control} t={t} font={SF}>
       <IPhone dark={LOOKS[look].dark}>
         <IOSScreen t={t} />
       </IPhone>

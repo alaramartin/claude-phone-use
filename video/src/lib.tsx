@@ -50,7 +50,7 @@ export const Mascot: React.FC<{ cell: number; t?: number; walking?: boolean; arm
   );
 };
 
-/** A fingertip: a soft grey dot that shows where a tap or drag lands. */
+/** A fingertip: a soft grey dot where a person's tap or drag lands. */
 export const Touch: React.FC<{ x: number; y: number; on: number; size?: number }> = ({ x, y, on, size = 44 }) =>
   on <= 0.001 ? null : (
     <div
@@ -69,3 +69,46 @@ export const Touch: React.FC<{ x: number; y: number; on: number; size?: number }
       }}
     />
   );
+
+/** Claude's tap: an orange dot with a ring that spreads out from it. `since` is seconds since the tap. */
+export const ClaudeTap: React.FC<{ x: number; y: number; since: number; size?: number }> = ({ x, y, since, size = 40 }) => {
+  if (since < -0.1 || since > 0.4) return null;
+  const on = since < 0 ? 1 + since / 0.1 : 1 - Math.max(0, since - 0.15) / 0.25;
+  const ring = Math.max(0, Math.min(1, since / 0.35));
+  return (
+    <>
+      <div
+        style={{
+          position: "absolute",
+          left: x - size / 2,
+          top: y - size / 2,
+          width: size,
+          height: size,
+          borderRadius: size,
+          background: "rgba(217,119,87,0.42)",
+          border: "1.5px solid rgba(217,119,87,0.9)",
+          opacity: on,
+          pointerEvents: "none",
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          left: x - size / 2,
+          top: y - size / 2,
+          width: size,
+          height: size,
+          borderRadius: size,
+          border: "2px solid rgba(217,119,87,0.8)",
+          opacity: (1 - ring) * on,
+          transform: `scale(${1 + ring * 0.9})`,
+          pointerEvents: "none",
+        }}
+      />
+    </>
+  );
+};
+
+/** How strongly Claude is in control at time t, from 0 to 1, for windows of [start, end] seconds. */
+export const inControl = (t: number, windows: [number, number][]) =>
+  Math.max(0, ...windows.map(([a, b]) => ramp(t, a, a + 0.2) * (1 - ramp(t, b, b + 0.25))));

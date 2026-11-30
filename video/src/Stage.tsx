@@ -1,7 +1,7 @@
 import React from "react";
 import { Sequence, staticFile, useVideoConfig } from "remotion";
 import { Audio } from "@remotion/media";
-import { CREAM, INK, Mascot, ramp } from "./lib";
+import { CREAM, INK, Mascot, ORANGE, ramp } from "./lib";
 
 export type Look = "paper" | "dark" | "clay";
 
@@ -12,11 +12,53 @@ export const LOOKS: Record<Look, { bg: string; dark: boolean }> = {
 };
 
 /** The ground and the phone, centred and scaled to sit comfortably in a 1920 x 1080 frame. */
-export const Stage: React.FC<{ look: Look; scale?: number; children: React.ReactNode }> = ({ look, scale = 1.04, children }) => (
+export const Stage: React.FC<{ look: Look; scale?: number; control?: number; t?: number; font?: string; children: React.ReactNode }> = ({
+  look,
+  scale = 1,
+  control = 0,
+  t = 0,
+  font,
+  children,
+}) => (
   <div style={{ position: "absolute", inset: 0, background: LOOKS[look].bg, display: "flex", alignItems: "center", justifyContent: "center" }}>
-    <div style={{ transform: `scale(${scale})` }}>{children}</div>
+    <div style={{ position: "relative", transform: `scale(${scale})`, marginTop: -22 }}>
+      {children}
+      {control > 0.001 && <ControlLight on={control} t={t} font={font} />}
+    </div>
   </div>
 );
+
+/** Under the phone's bottom-right corner while Claude has the screen: a blinking orange dot and "Claude Phone". */
+const ControlLight: React.FC<{ on: number; t: number; font?: string }> = ({ on, t, font }) => {
+  const blink = 0.35 + 0.65 * (0.5 + 0.5 * Math.cos(t * Math.PI * 2 * 1.1));
+  return (
+    <div
+      style={{
+        position: "absolute",
+        right: 6,
+        top: "100%",
+        marginTop: 20,
+        display: "flex",
+        alignItems: "center",
+        gap: 10,
+        opacity: on,
+        transform: `translateY(${(1 - on) * 6}px)`,
+        fontFamily: font,
+        fontSize: 21,
+        fontWeight: 600,
+        letterSpacing: -0.2,
+        color: ORANGE,
+        whiteSpace: "nowrap",
+      }}
+    >
+      <div style={{ position: "relative", width: 12, height: 12 }}>
+        <div style={{ position: "absolute", inset: -5, borderRadius: 11, background: ORANGE, opacity: 0.22 * blink }} />
+        <div style={{ position: "absolute", inset: 0, borderRadius: 6, background: ORANGE, opacity: blink }} />
+      </div>
+      Claude Phone
+    </div>
+  );
+};
 
 /** The last beat: the phone's screen turns cream and shows the character over "Claude Phone". */
 export const Outro: React.FC<{ t: number; start: number; font: string; w: number; h: number }> = ({ t, start, font, w, h }) => {
