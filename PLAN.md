@@ -323,6 +323,12 @@ Measured on the phone on 2026-11-29 (`PHONEUSE_SELFTEST=1 PHONEUSE_SELFTEST_ONLY
 
 The developer disk image is mounted by the Mac when it connects and stays mounted until the phone restarts, so after a restart the phone needs the Mac once before testmanagerd exists.
 
+Mounting it from the phone, tried on 2026-11-29:
+
+- Only `MobileStorageMounter`, `mobile_storage_proxy`, `lockdownd`, `backboardd` (CopyDevices only) and the Diagnostics extension `Diagnostic-8262` (Apple's repair image at a fixed path only) hold `com.apple.private.mobile_storage.allowedSPI`. The mount daemon's XPC service checks it.
+- The phone keeps the DDI's signed manifest between restarts ("cached manifest (im4m)"), so a remount needs no request to Apple, only a client that sends the image. Nothing remounts it at boot.
+- From the app, `lockdownd` is out of reach: its Unix socket `/var/run/lockdown.sock` and port 62078 on every own address (loopback, Wi-Fi, cellular, USB link) fail at once with EPERM, also with `EnableWifiConnections` set in `com.apple.mobile.wireless_lockdown` (`linktool lockdown set …` through our tunnel).
+
 ## Layout
 
 - `project.yml` generates `PhoneUse.xcodeproj` with `xcodegen generate`. It has three targets: the app, the Chat extension and the Keyboard extension.
