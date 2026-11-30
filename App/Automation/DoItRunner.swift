@@ -12,6 +12,8 @@ final class DoItRunner {
     private(set) var isRunning = false
     /// Limits the apps a request may work in, for tests.
     var onlyApps: Set<String>?
+    /// Logs each screen the agent acts on, for tests.
+    var showScreens = false
     private var sleepTimer: Task<Void, Never>?
 
     func start() {
@@ -59,16 +61,24 @@ final class DoItRunner {
             // The card closes as it hands over; give the app behind it a moment to settle.
             try? await Task.sleep(for: .seconds(0.8))
         }
-        let brain = PlanBrain(answer: request.answer, log: { Lab.log("do it: \($0)") })
+        let brain = PlanBrain(answer: request.answer, steps: request.steps, log: { Lab.log("do it: \($0)") })
         let started = Date()
         let steps = await Agent(maxSteps: 30, onlyApps: onlyApps).run(goal: request.question, brain: brain) { step in
             if case .wait(0) = step.action { return }
             Lab.log("do it: on \(step.screen.bundleID): \(step.action)" + (step.error.map { ", failed: \($0)" } ?? ""))
+            if self.showScreens {
+                let fields = step.screen.visible.filter { ["searchfield", "textfield", "button", "key"].contains($0.typeName) && !$0.text.contains("→") }
+                Lab.log("do it: fields: " + fields.map { "\($0.typeName) \($0.label ?? "-") [\($0.value ?? "-")] at \(Int($0.center.x)),\(Int($0.center.y))\($0.focused ? " focused" : "")" }.joined(separator: "; "))
+            }
         }
         // Ending the session turns Automation Mode off, which takes its overlay off the screen.
         await control.stop()
         for line in await control.log.suffix(20) where line.contains("uthoriz") || line.contains("Automation") || line.contains("session closed") {
             Lab.log("do it: control: \(line)")
+        }
+        // In a test, a run that stopped shows what was on the screen it stopped on.
+        if onlyApps != nil, case .fail = steps.last?.action, let screen = steps.last?.screen {
+            Lab.log("do it: screen it stopped on, \(screen.bundleID):\n" + ModelBrain.describe(screen, numbered: false))
         }
         let last = steps.last?.action
         Lab.log("do it: finished in \(String(format: "%.1f", Date().timeIntervalSince(started))) s, \(steps.count) steps")

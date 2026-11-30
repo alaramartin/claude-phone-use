@@ -63,11 +63,23 @@ struct Screen {
     /// Only what is on screen and has something to say or do.
     var visible: [ScreenElement] {
         let bounds = CGRect(origin: .zero, size: size)
+        let keyboardTop = keyboardTop
         return elements.filter { element in
             element.frame.width > 0 && element.frame.height > 0 && element.frame.intersects(bounds)
                 && (element.isActionable || !element.text.isEmpty)
+                && (element.typeName == "key" || element.center.y < keyboardTop)
         }
     }
+
+    /// Where the on-screen keyboard starts, with its suggestion bar, or the bottom of the screen
+    /// when no keyboard is up. Apps list what the keyboard covers as if it were showing.
+    var keyboardTop: CGFloat {
+        let keys = elements.filter { $0.typeName == "key" && $0.frame.height > 0 }
+        guard let top = keys.map(\.frame.minY).min() else { return .greatestFiniteMagnitude }
+        return top - 50
+    }
+
+    var keyboardUp: Bool { keyboardTop < size.height }
 
     /// One line per visible element: an index, its kind, its words and where it is.
     var description: String {

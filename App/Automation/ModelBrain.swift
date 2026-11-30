@@ -34,8 +34,12 @@ final class PlanBrain: AgentBrain, @unchecked Sendable {
     private var plans = 0
     private var stoppedBefore: String?
 
-    init(answer: String = "", log: @escaping (String) -> Void = { _ in }) {
+    /// Steps already written, by Claude in the card, followed before the model plans anything.
+    private var given: [String]?
+
+    init(answer: String = "", steps: [String]? = nil, log: @escaping (String) -> Void = { _ in }) {
         self.answer = answer
+        self.given = steps
         self.log = log
     }
 
@@ -62,6 +66,11 @@ final class PlanBrain: AgentBrain, @unchecked Sendable {
     /// Asks the model for a plan from the request and the screen. Returns an action only when
     /// there is no plan to follow.
     private func plan(goal: String, screen: Screen, history: [AgentStep]) async -> AgentAction? {
+        if let given {
+            self.given = nil
+            plans += 1
+            return use(given, from: "Claude's steps", history: history)
+        }
         guard case .available = SystemLanguageModel.default.availability else {
             return .fail("Apple's on-device model isn't available")
         }
@@ -80,9 +89,15 @@ final class PlanBrain: AgentBrain, @unchecked Sendable {
         } catch {
             return .fail("the model gave no plan: \(error)")
         }
+        return use(plan.steps, from: "plan \(plans)", history: history)
+    }
+
+    /// Follows `written`, dropping what isn't a step and stopping before a final tap that sends,
+    /// posts, pays or deletes.
+    private func use(_ written: [String], from source: String, history: [AgentStep]) -> AgentAction? {
         var steps: [String] = []
         stoppedBefore = nil
-        for step in plan.steps.prefix(8) {
+        for step in written.prefix(12) {
             let words = step.lowercased().trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters))
             if words.hasPrefix("open "), Self.notApps.contains(String(words.dropFirst(5))) { continue }
             if words.hasPrefix("tap "), ["apps", "app library", "home screen"].contains(String(words.dropFirst(4))) { continue }
@@ -92,7 +107,7 @@ final class PlanBrain: AgentBrain, @unchecked Sendable {
             }
             steps.append(step)
         }
-        log("plan \(plans): " + steps.joined(separator: " | ") + (stoppedBefore.map { " | (leaves \"\($0)\" to you)" } ?? ""))
+        log("\(source): " + steps.joined(separator: " | ") + (stoppedBefore.map { " | (leaves \"\($0)\" to you)" } ?? ""))
         if steps.isEmpty {
             return stoppedBefore.map { .done("Ready for you to tap \($0).") } ?? .fail("the model's plan was empty")
         }
@@ -181,7 +196,7 @@ struct ModelBrain: AgentBrain {
         case .scrollUp:
             return .swipe(from: CGPoint(x: middle.x, y: size.height * 0.3), to: CGPoint(x: middle.x, y: size.height * 0.7), what: "up")
         case .back:
-            if let back = screen.find("Back").first(where: { $0.isActionable }) { return .tap(back.center, what: "Back") }
+            if let back = ScriptedBrain.backButton(on: screen) { return .tap(back.center, what: "back, \"\(back.text)\"") }
             return .swipe(from: CGPoint(x: 8, y: middle.y), to: CGPoint(x: size.width * 0.7, y: middle.y), what: "back from the left edge")
         case .home:
             return .home

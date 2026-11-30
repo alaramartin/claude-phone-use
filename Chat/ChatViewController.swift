@@ -92,6 +92,8 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
 
     private var brain: Brain?
     private var answering = false
+    /// Waits for claude.ai's answer to the steps request.
+    private var stepsWaiter: CheckedContinuation<String?, Never>?
     /// When the current answer's first words arrived.
     private var firstWords: Date?
     /// The request that picks an action for the latest answer. A new
@@ -245,6 +247,11 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             guard let self else { return }
             self.answering = false
             self.claudeAnswers += 1
+            if let waiter = self.stepsWaiter {
+                self.stepsWaiter = nil
+                waiter.resume(returning: text)
+                return
+            }
             let status = Draft.put(text)
             cardLog("PhoneUseChat claude.ai answer %d finished, %d characters, kept for the keyboard with status %d", index, text.count, status)
             self.pickWebAction(question: question, answer: text, index: index)
@@ -252,6 +259,10 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         page.onFailed = { [weak self] index, why in
             cardLog("PhoneUseChat claude.ai gave no answer to %d: %@", index, why)
             self?.answering = false
+            if let waiter = self?.stepsWaiter {
+                self?.stepsWaiter = nil
+                waiter.resume(returning: nil)
+            }
         }
         page.onCopy = { _, text in
             UIPasteboard.general.string = text
@@ -453,8 +464,55 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     /// Hands the question to the app, which carries it out on the screen behind the card. When
     /// the app is running it takes the request at once and the card closes; otherwise the card
     /// opens the app, which takes the request as it comes forward.
+    /// What the card asks claude.ai for when Do it is tapped on one of its answers. The card's
+    /// thread shows only "Do it".
+    static let stepsNote = """
+        List the steps to do that on my iPhone, one per line and nothing else, each in one of these forms: \
+        open <app name>, tap <words shown on the screen>, type <text>, scroll down, scroll up, go back, \
+        go home, wait 1. Leave out a last tap that sends, posts, pays or deletes.
+        """
+
+    /// Asks claude.ai for the steps and returns them, or nil when it gave none within 40 s.
+    private func claudeSteps() async -> [String]? {
+        guard route == .claude, claudeAsked, !answering else { return nil }
+        answering = true
+        if let why = await page.ask("Do it", first: false, note: Self.stepsNote) {
+            cardLog("PhoneUseChat claude.ai didn't take the steps request: %@", why)
+            answering = false
+            return nil
+        }
+        let text: String? = await withCheckedContinuation { continuation in
+            stepsWaiter = continuation
+            DispatchQueue.main.asyncAfter(deadline: .now() + 40) { [weak self] in
+                guard let self, let waiter = self.stepsWaiter else { return }
+                self.stepsWaiter = nil
+                waiter.resume(returning: nil)
+            }
+        }
+        guard let text else { return nil }
+        let steps = Self.steps(in: text)
+        cardLog("PhoneUseChat claude.ai wrote %d steps", steps.count)
+        return steps.isEmpty ? nil : steps
+    }
+
+    /// One step per line, without list numbers, bullets or a closing period.
+    static func steps(in text: String) -> [String] {
+        text.components(separatedBy: .newlines).map { line in
+            var step = line.trimmingCharacters(in: .whitespaces)
+            while let first = step.first, first.isNumber || "-*•.)".contains(first) || first == " " { step.removeFirst() }
+            return step.trimmingCharacters(in: CharacterSet(charactersIn: " .`"))
+        }.filter { !$0.isEmpty }.prefix(12).map { $0 }
+    }
+
     private func doIt(question: String, answer: String) {
-        let status = DoIt.put(DoIt.Request(question: question, answer: answer, created: Date()))
+        Task { @MainActor in
+            let steps = await claudeSteps()
+            handOver(DoIt.Request(question: question, answer: answer, created: Date(), steps: steps))
+        }
+    }
+
+    private func handOver(_ request: DoIt.Request) {
+        let status = DoIt.put(request)
         DoIt.post(DoIt.waiting)
         cardLog("PhoneUseChat do it handed over with status %d", status)
         Task { @MainActor in

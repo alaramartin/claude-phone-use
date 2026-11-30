@@ -9,6 +9,8 @@ enum DoIt {
         var question: String
         var answer: String
         var created: Date
+        /// The steps Claude wrote for it, when the card's chat is claude.ai.
+        var steps: [String]? = nil
     }
 
     /// Posted by the card when it has stored a request.

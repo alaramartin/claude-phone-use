@@ -400,8 +400,20 @@ enum SelfTest {
     /// and the home screen.
     static func doIt() async {
         let env = ProcessInfo.processInfo.environment
-        let request = DoIt.Request(question: env["PHONEUSE_DOIT_QUESTION"] ?? "Go to the home screen", answer: env["PHONEUSE_DOIT_ANSWER"] ?? "", created: Date())
-        await MainActor.run { DoItRunner.shared.onlyApps = [Bundle.main.bundleIdentifier ?? "dev.alara.phoneuse", ScriptedBrain.springBoard] }
+        // PHONEUSE_DOIT_STEPS stands in for the steps Claude writes in the card, separated by "|".
+        let steps = env["PHONEUSE_DOIT_STEPS"].map { $0.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) } }
+        let request = DoIt.Request(question: env["PHONEUSE_DOIT_QUESTION"] ?? "Go to the home screen", answer: env["PHONEUSE_DOIT_ANSWER"] ?? "", created: Date(), steps: steps)
+        // PHONEUSE_DOIT_APPS adds apps, by bundle ID and comma separated, that the run may work in.
+        let extra = (env["PHONEUSE_DOIT_APPS"] ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let only = Set([Bundle.main.bundleIdentifier ?? "dev.alara.phoneuse", ScriptedBrain.springBoard] + extra)
+        let show = env["PHONEUSE_DOIT_SHOW"] == "1"
+        await MainActor.run {
+            DoItRunner.shared.onlyApps = only
+            DoItRunner.shared.showScreens = show
+        }
+        // The app coming forward at launch would read as the card opening it, so the request
+        // goes in once the launch has settled.
+        try? await Task.sleep(for: .seconds(2))
         say("do it: put with status \(DoIt.put(request))")
         DoIt.post(DoIt.waiting)
         try? await Task.sleep(for: .seconds(1))
