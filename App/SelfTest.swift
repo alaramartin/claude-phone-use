@@ -1,6 +1,7 @@
 import Foundation
 import Link
 import Network
+import UIKit
 
 /// Connection experiments against the phone's own developer services, run at launch when the
 /// app is started with `PHONEUSE_SELFTEST=1`. Each line goes to lab.log with the prefix `selftest`.
@@ -138,7 +139,65 @@ enum SelfTest {
         say("cellular out to Wi-Fi 10.0.0.184 port 49152: \(await viaInterface(.cellular, "10.0.0.184", 49152))")
     }
 
+    static func callback(_ body: (@escaping (Error?) -> Void) -> Void) async -> String {
+        await withCheckedContinuation { continuation in
+            let once = OnceFlag()
+            body { error in once.run { continuation.resume(returning: error.map { "failed: \($0)" } ?? "done") } }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 15) { once.run { continuation.resume(returning: "no answer within 15 s") } }
+        }
+    }
+
+    /// Opens a session with the phone's UI testing daemon from inside this app and drives the
+    /// screen through it: Automation Mode, a screenshot of this app, Home, a home screen swipe
+    /// there and back, then this app again.
+    static func automation() async {
+        say("automation frameworks: " + DaemonAutomation.loadFrameworks())
+        await MainActor.run { KeepAwake.shared.setOn(true) }
+        let session: AnyObject? = await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                continuation.resume(returning: DaemonAutomation.session(log: { say("automation " + $0) }) as AnyObject?)
+            }
+        }
+        guard let session else { say("automation: no session"); return }
+        do {
+            try DaemonAutomation.enableMode(session)
+            say("automation mode: on")
+        } catch {
+            say("automation mode: \(error)")
+        }
+        let shot: String = await withCheckedContinuation { continuation in
+            let once = OnceFlag()
+            DaemonAutomation.screenshot(session) { png, error in
+                once.run {
+                    if let png {
+                        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                        try? png.write(to: docs.appendingPathComponent("automation-shot.png"))
+                        continuation.resume(returning: "\(png.count) bytes, saved as automation-shot.png")
+                    } else {
+                        continuation.resume(returning: "failed: \(error.map { "\($0)" } ?? "no data")")
+                    }
+                }
+            }
+            DispatchQueue.global().asyncAfter(deadline: .now() + 15) { once.run { continuation.resume(returning: "no answer within 15 s") } }
+        }
+        say("automation screenshot: \(shot)")
+        say("automation home button: \(await callback { DaemonAutomation.press(session, button: 1, completion: $0) })")
+        try? await Task.sleep(for: .seconds(1.5))
+        let size = await MainActor.run { UIScreen.main.bounds.size }
+        let y = size.height * 0.5
+        say("automation swipe to the next page: \(await callback { DaemonAutomation.swipe(session, from: CGPoint(x: size.width * 0.85, y: y), to: CGPoint(x: size.width * 0.15, y: y), duration: 0.25, completion: $0) })")
+        try? await Task.sleep(for: .seconds(1.5))
+        say("automation swipe back: \(await callback { DaemonAutomation.swipe(session, from: CGPoint(x: size.width * 0.15, y: y), to: CGPoint(x: size.width * 0.85, y: y), duration: 0.25, completion: $0) })")
+        try? await Task.sleep(for: .seconds(1.5))
+        say("automation open Claude Phone: \(await callback { DaemonAutomation.launch(session, bundleID: "dev.alara.phoneuse", completion: $0) })")
+        say("done")
+    }
+
     static func run() async {
+        if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "automation" {
+            await automation()
+            return
+        }
         let all = addresses()
         if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "cross" {
             say("addresses: " + all.map { "\($0.interface) \($0.host)" }.joined(separator: "; "))
