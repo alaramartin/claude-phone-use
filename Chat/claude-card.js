@@ -209,7 +209,7 @@
     for (let i = 0; i < asked.length; i++) {
       const e = entry(i);
       const turn = turns[i];
-      const question = turn && turn.user ? turn.user.innerText.trim() : asked[i];
+      const question = asked[i];
       if (e.q.textContent !== question) e.q.textContent = question;
       const body = turn && turn.answer ? turn.answer.body : null;
       if (!body || !body.innerText.trim()) {
@@ -390,12 +390,16 @@
     return button;
   }
 
-  async function ask(text) {
+  // `question` is what Alara typed, and the thread shows only that. `note`,
+  // when given, goes after it in the message sent to claude.ai.
+  async function ask(question, note) {
     const editor = first(find.editor);
     if (!editor) return { ok: false, why: 'no composer on the page' };
     if (pageTurns0 === null) pageTurns0 = pageTurns().length;
     const index = asked.length;
-    asked.push(text);
+    asked.push(question);
+    const text = note ? question + '\n\n' + note : question;
+    const flat = (value) => value.replace(/\s+/g, ' ').trim();
     following = true;
     render();
 
@@ -409,14 +413,14 @@
         editor.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
       } catch (e) {}
       await sleep(30);
-      if (editor.innerText.trim() !== text.trim()) {
+      if (flat(editor.innerText) !== flat(text)) {
         how = 'insertText';
         editor.focus();
         document.execCommand('selectAll', false, null);
         document.execCommand('insertText', false, text);
         await sleep(30);
       }
-      if (editor.innerText.trim() !== text.trim()) {
+      if (flat(editor.innerText) !== flat(text)) {
         how = 'replace';
         const p = document.createElement('p');
         p.textContent = text;
@@ -430,8 +434,8 @@
       editor.dispatchEvent(new Event('input', { bubbles: true }));
       how = 'value';
     }
-    const typed = (editor.isContentEditable ? editor.innerText : editor.value).trim();
-    if (typed !== text.trim()) {
+    const typed = flat(editor.isContentEditable ? editor.innerText : editor.value);
+    if (typed !== flat(text)) {
       fail(index, 'The text did not reach claude.ai.');
       return { ok: false, why: 'composer holds "' + typed.slice(0, 40) + '"' };
     }

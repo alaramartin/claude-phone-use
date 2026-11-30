@@ -35,6 +35,8 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     private var webActions: [Int: AnswerAction] = [:]
     private var webHeight: CGFloat = 0
     private var claudeAnswers = 0
+    /// Whether this card has sent claude.ai a question yet.
+    private var claudeAsked = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -309,7 +311,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         let started = Date()
         Task { @MainActor in
             await attaching?.value
-            if let why = await page.ask(question) {
+            if let why = await page.ask(question, first: !claudeAsked) {
                 cardLog("PhoneUseChat claude.ai didn't take the question: %@", why)
                 answering = false
                 if claudeAnswers == 0 {
@@ -320,6 +322,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
                 }
                 return
             }
+            claudeAsked = true
             cardLog("PhoneUseChat question sent to claude.ai in %.2f s", Date().timeIntervalSince(started))
             focusField()
         }

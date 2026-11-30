@@ -126,12 +126,18 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         }
     }
 
-    /// Sends `question` from claude.ai's composer. Returns nil when it went,
-    /// or why it didn't.
-    func ask(_ question: String) async -> String? {
+    /// Goes after the first question of each card chat, in the message sent
+    /// to claude.ai. The card's thread shows only the question.
+    static let firstMessageNote = "Answer in at most three short sentences, plainly."
+
+    /// Sends `question` from claude.ai's composer, with `firstMessageNote`
+    /// after it when it starts the chat. Returns nil when it went, or why it
+    /// didn't.
+    func ask(_ question: String, first: Bool) async -> String? {
         do {
             let result = try await webView.callAsyncJavaScript(
-                "return await window.__card.ask(text)", arguments: ["text": question], in: nil, contentWorld: world)
+                "return await window.__card.ask(text, note)",
+                arguments: ["text": question, "note": first ? Self.firstMessageNote : ""], in: nil, contentWorld: world)
             let reply = result as? [String: Any] ?? [:]
             if reply["ok"] as? Bool == true {
                 cardLog("PhoneUseChat question typed into claude.ai by %@", reply["how"] as? String ?? "")
