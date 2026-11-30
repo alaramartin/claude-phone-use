@@ -42,7 +42,10 @@ struct HomeScreen: View {
         .safeAreaInset(edge: .bottom) { tryBar }
         .foregroundStyle(Self.ink)
         .background(Self.cream.ignoresSafeArea())
-        .task { await checkNotifications() }
+        .task {
+            if !ClaudeAccount.hasSession(ClaudeAccount.storedCookies()) { signingIn = true }
+            await checkNotifications()
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
             Task { await checkNotifications() }
         }

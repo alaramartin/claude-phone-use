@@ -82,7 +82,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         guard !field.isFirstResponder else { return }
         if view.window != nil, field.becomeFirstResponder() { return }
         guard tries > 1 else {
-            NSLog("PhoneUseChat field did not take focus")
+            cardLog("PhoneUseChat field did not take focus")
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { self.focusField(tries: tries - 1) }
@@ -102,19 +102,19 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         self.screenshot = screenshot
         attachWhenReady()
         let askID = content.userInfo[ScreenDrop.askIDKey] as? String
-        let brain = Brain(askID: askID, imageURL: screenshot, log: { NSLog("PhoneUseChat %@", $0) })
+        let brain = Brain(askID: askID, imageURL: screenshot, log: { cardLog("PhoneUseChat %@", $0) })
         self.brain = brain
-        Task.detached { NSLog("PhoneUseChat model %@", Brain.modelState) }
+        Task.detached { cardLog("PhoneUseChat model %@", Brain.modelState) }
         Task {
             switch await brain.readScreen() {
             case .handed(let text, let waited):
-                NSLog("PhoneUseChat screen text handed over after %.2f s, %d characters", waited, text.count)
+                cardLog("PhoneUseChat screen text handed over after %.2f s, %d characters", waited, text.count)
             case .recognized(let text, let seconds):
-                NSLog("PhoneUseChat read %d characters here in %.2f s", text.count, seconds)
+                cardLog("PhoneUseChat read %d characters here in %.2f s", text.count, seconds)
             case .noPicture:
-                NSLog("PhoneUseChat no screenshot came with the notification")
+                cardLog("PhoneUseChat no screenshot came with the notification")
             case .failed(let reason):
-                NSLog("PhoneUseChat reading failed: %@", reason)
+                cardLog("PhoneUseChat reading failed: %@", reason)
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { self.focusField() }
@@ -180,7 +180,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         if let waiting { show("…", in: waiting) }
         Task { @MainActor in
             let state = await page.settled()
-            NSLog("PhoneUseChat first question goes to %@", state == .ready ? "claude.ai" : "the on-device model (\(state))")
+            cardLog("PhoneUseChat first question goes to %@", state == .ready ? "claude.ai" : "the on-device model (\(state))")
             answering = false
             if state == .ready {
                 route = .claude
@@ -210,7 +210,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
                 guard let self, !sofar.isEmpty else { return }
                 if self.firstWords == nil {
                     self.firstWords = Date()
-                    NSLog("PhoneUseChat first words after %.2f s", Date().timeIntervalSince(started))
+                    cardLog("PhoneUseChat first words after %.2f s", Date().timeIntervalSince(started))
                 }
                 self.show(sofar, in: entry)
             }
@@ -218,7 +218,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             self.finish(answer, in: entry)
             self.focusField()
             let first = self.firstWords.map { String(format: "%.2f s", $0.timeIntervalSince(started)) } ?? "none streamed"
-            NSLog("PhoneUseChat answered in %.2f s, first words %@", Date().timeIntervalSince(started), first)
+            cardLog("PhoneUseChat answered in %.2f s, first words %@", Date().timeIntervalSince(started), first)
             if answer.fromModel, !answer.text.isEmpty {
                 self.pickAction(question: question, answer: answer.text, brain: brain, in: entry)
             }
@@ -229,7 +229,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
 
     private func connectPage() {
         page.onState = { [weak self] state in
-            NSLog("PhoneUseChat claude.ai is %@", "\(state)")
+            cardLog("PhoneUseChat claude.ai is %@", "\(state)")
             guard let self else { return }
             if state == .ready { self.attachWhenReady() }
         }
@@ -243,16 +243,16 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             self.answering = false
             self.claudeAnswers += 1
             let status = Draft.put(text)
-            NSLog("PhoneUseChat claude.ai answer %d finished, %d characters, kept for the keyboard with status %d", index, text.count, status)
+            cardLog("PhoneUseChat claude.ai answer %d finished, %d characters, kept for the keyboard with status %d", index, text.count, status)
             self.pickWebAction(question: question, answer: text, index: index)
         }
         page.onFailed = { [weak self] index, why in
-            NSLog("PhoneUseChat claude.ai gave no answer to %d: %@", index, why)
+            cardLog("PhoneUseChat claude.ai gave no answer to %d: %@", index, why)
             self?.answering = false
         }
         page.onCopy = { _, text in
             UIPasteboard.general.string = text
-            NSLog("PhoneUseChat copied %d characters of claude.ai's answer", text.count)
+            cardLog("PhoneUseChat copied %d characters of claude.ai's answer", text.count)
         }
         page.onAction = { [weak self] index in
             guard let self, let action = self.webActions[index] else { return }
@@ -273,11 +273,11 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         attaching = Task { @MainActor in
             let started = Date()
             guard let image = Self.jpeg(from: screenshot) else {
-                NSLog("PhoneUseChat screenshot could not be read for claude.ai")
+                cardLog("PhoneUseChat screenshot could not be read for claude.ai")
                 return
             }
             let result = await page.attach(image, name: "screen.jpg", type: "image/jpeg")
-            NSLog("PhoneUseChat screenshot attached to claude.ai: %@ (%@), %d bytes, %.2f s",
+            cardLog("PhoneUseChat screenshot attached to claude.ai: %@ (%@), %d bytes, %.2f s",
                 result.ok ? "yes" : "no", result.detail, image.count, Date().timeIntervalSince(started))
         }
     }
@@ -299,7 +299,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
         Task { @MainActor in
             await attaching?.value
             if let why = await page.ask(question) {
-                NSLog("PhoneUseChat claude.ai didn't take the question: %@", why)
+                cardLog("PhoneUseChat claude.ai didn't take the question: %@", why)
                 answering = false
                 if claudeAnswers == 0 {
                     route = .device
@@ -309,7 +309,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
                 }
                 return
             }
-            NSLog("PhoneUseChat question sent to claude.ai in %.2f s", Date().timeIntervalSince(started))
+            cardLog("PhoneUseChat question sent to claude.ai in %.2f s", Date().timeIntervalSince(started))
             focusField()
         }
     }
@@ -323,7 +323,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             case .noPicture, .failed: screenText = ""
             }
             let action = await ActionPicker.pick(question: question, answer: answer, screenText: screenText)
-            NSLog("PhoneUseChat action %@ picked for claude.ai's answer", action?.label ?? "none")
+            cardLog("PhoneUseChat action %@ picked for claude.ai's answer", action?.label ?? "none")
             guard let self, !Task.isCancelled, let action else { return }
             self.webActions[index] = action
             self.page.setAction(action.label, at: index)
@@ -383,7 +383,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             case .noPicture, .failed: screenText = ""
             }
             let action = await ActionPicker.pick(question: question, answer: answer, screenText: screenText)
-            NSLog("PhoneUseChat action %@ picked in %.2f s", action?.label ?? "none", Date().timeIntervalSince(started))
+            cardLog("PhoneUseChat action %@ picked in %.2f s", action?.label ?? "none", Date().timeIntervalSince(started))
             guard let self, !Task.isCancelled, let action,
                 let button = self.entries.first(where: { $0.answer === label })?.act
             else { return }
@@ -409,7 +409,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
             let copy = entries.first(where: { $0.answer === answer })?.copy
         {
             let status = Draft.put(reply.text)
-            NSLog("PhoneUseChat answer kept for the keyboard with status %d", status)
+            cardLog("PhoneUseChat answer kept for the keyboard with status %d", status)
             setCopyTitle("Copy", on: copy)
             copy.addAction(UIAction { [weak self, weak copy] _ in
                 guard let self, let copy else { return }
@@ -423,7 +423,7 @@ final class ChatViewController: UIViewController, UNNotificationContentExtension
     private func copyAnswer(_ text: String, from button: UIButton) {
         UIPasteboard.general.string = text
         let held = UIPasteboard.general.string == text
-        NSLog("PhoneUseChat copied %d characters, pasteboard holds them: %@", text.count, held ? "yes" : "no")
+        cardLog("PhoneUseChat copied %d characters, pasteboard holds them: %@", text.count, held ? "yes" : "no")
         setCopyTitle("Copied", on: button)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self, weak button] in
             guard let self, let button else { return }

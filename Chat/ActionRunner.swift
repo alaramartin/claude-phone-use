@@ -12,7 +12,7 @@ enum ActionRunner {
     static func run(_ action: AnswerAction, from controller: UIViewController) async -> String? {
         if let kind = action.entityType {
             if AnswerSaver.hasAccess(for: kind) { return AnswerSaver.save(action) }
-            NSLog("PhoneUseChat no access here yet, so the app adds it")
+            cardLog("PhoneUseChat no access here yet, so the app adds it")
             guard let url = action.handoffURL else { return "Couldn't add it" }
             hand(url, from: controller)
             return nil
@@ -23,7 +23,7 @@ enum ActionRunner {
             guard let context else { return done.resume(returning: false) }
             context.open(url) { done.resume(returning: $0) }
         }
-        NSLog("PhoneUseChat opening %@ from the card: %@", url.scheme ?? "", opened ? "worked" : "refused")
+        cardLog("PhoneUseChat opening %@ from the card: %@", url.scheme ?? "", opened ? "worked" : "refused")
         if !opened { hand(url, from: controller) }
         return nil
     }
@@ -32,7 +32,7 @@ enum ActionRunner {
     @MainActor
     private static func hand(_ url: URL, from controller: UIViewController) {
         let status = Handoff.put(url)
-        NSLog("PhoneUseChat %@ handed to the app with status %d", url.scheme ?? "", status)
+        cardLog("PhoneUseChat %@ handed to the app with status %d", url.scheme ?? "", status)
         controller.extensionContext?.performNotificationDefaultAction()
     }
 }

@@ -60,7 +60,7 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             controller.addUserScript(
                 WKUserScript(source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: world))
         } else {
-            NSLog("PhoneUseChat claude-card.js is missing from the bundle")
+            cardLog("PhoneUseChat claude-card.js is missing from the bundle")
         }
         controller.add(WeakHandler(self), contentWorld: world, name: "card")
 
@@ -85,7 +85,7 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             let store = webView.configuration.websiteDataStore.httpCookieStore
             let shared = await ClaudeAccount.restore(into: store)
             let own = ClaudeAccount.hasSession(await store.allCookies())
-            NSLog("PhoneUseChat claude.ai session: shared %@, card's own %@", shared ? "yes" : "no", own ? "yes" : "no")
+            cardLog("PhoneUseChat claude.ai session: shared %@, card's own %@", shared ? "yes" : "no", own ? "yes" : "no")
             var test = false
             #if DEBUG
             test = ClaudeAccount.testPage != nil
@@ -97,7 +97,7 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             webView.load(URLRequest(url: ClaudeAccount.home))
             try? await Task.sleep(nanoseconds: UInt64(loadLimit * 1_000_000_000))
             if state == .loading {
-                NSLog("PhoneUseChat claude.ai showed no composer within %.0f s", loadLimit)
+                cardLog("PhoneUseChat claude.ai showed no composer within %.0f s", loadLimit)
                 state = .unavailable("claude.ai didn't load")
             }
         }
@@ -134,7 +134,7 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
                 "return await window.__card.ask(text)", arguments: ["text": question], in: nil, contentWorld: world)
             let reply = result as? [String: Any] ?? [:]
             if reply["ok"] as? Bool == true {
-                NSLog("PhoneUseChat question typed into claude.ai by %@", reply["how"] as? String ?? "")
+                cardLog("PhoneUseChat question typed into claude.ai by %@", reply["how"] as? String ?? "")
                 return nil
             }
             return reply["why"] as? String ?? "no reply"
@@ -155,7 +155,7 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
     private func shareCookies() {
         Task {
             let saved = await ClaudeAccount.save(from: webView.configuration.websiteDataStore.httpCookieStore)
-            NSLog("PhoneUseChat claude.ai cookies shared back: %@", saved ? "yes" : "no session")
+            cardLog("PhoneUseChat claude.ai cookies shared back: %@", saved ? "yes" : "no session")
         }
     }
 
@@ -167,10 +167,10 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         guard let body = message.body as? [String: Any], let type = body["type"] as? String else { return }
         switch type {
         case "log":
-            NSLog("PhoneUseChat page: %@", body["text"] as? String ?? "")
+            cardLog("PhoneUseChat page: %@", body["text"] as? String ?? "")
         case "state":
             let page = body["state"] as? String ?? ""
-            NSLog("PhoneUseChat page state %@ at %@ after %.2f s", page, body["path"] as? String ?? "",
+            cardLog("PhoneUseChat page state %@ at %@ after %.2f s", page, body["path"] as? String ?? "",
                 Date().timeIntervalSince(started))
             if page == "ready" {
                 settle(.ready)
@@ -180,7 +180,7 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
             }
         case "report":
             let parts = body.filter { $0.key != "type" }.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
-            NSLog("PhoneUseChat page report %@", parts.joined(separator: " "))
+            cardLog("PhoneUseChat page report %@", parts.joined(separator: " "))
         case "height":
             if let height = body["height"] as? Double { onHeight?(CGFloat(height)) }
         case "answered":
@@ -211,27 +211,27 @@ final class ClaudePage: NSObject, WKNavigationDelegate, WKScriptMessageHandler {
         if !mainFrame || ClaudeAccount.isClaude(host) || host == ClaudeAccount.home.host || action.navigationType == .other {
             return decisionHandler(.allow)
         }
-        NSLog("PhoneUseChat page wanted to leave for %@", host)
+        cardLog("PhoneUseChat page wanted to leave for %@", host)
         onOpen?(url)
         decisionHandler(.cancel)
     }
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        NSLog("PhoneUseChat page failed: %@", error.localizedDescription)
+        cardLog("PhoneUseChat page failed: %@", error.localizedDescription)
         settle(.unavailable("claude.ai didn't load"))
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        NSLog("PhoneUseChat page failed to start: %@", error.localizedDescription)
+        cardLog("PhoneUseChat page failed to start: %@", error.localizedDescription)
         settle(.unavailable("claude.ai didn't load"))
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        NSLog("PhoneUseChat page loaded %@ after %.2f s", webView.url?.path ?? "", Date().timeIntervalSince(started))
+        cardLog("PhoneUseChat page loaded %@ after %.2f s", webView.url?.path ?? "", Date().timeIntervalSince(started))
     }
 
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        NSLog("PhoneUseChat page's web process ended")
+        cardLog("PhoneUseChat page's web process ended")
         state = .unavailable("claude.ai stopped")
     }
 }
