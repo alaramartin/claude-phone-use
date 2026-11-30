@@ -39,20 +39,7 @@ class Hands : AccessibilityService() {
         super.onDestroy()
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        val pkg = event?.packageName?.toString() ?: return
-        if (pkg != packageName) CharacterController.screenChanged()
-    }
-
-    /** Finds [old] again after the app has moved things: the node with the same text closest to where it was. */
-    fun find(old: Target): Target? {
-        val root = topRoot() ?: return null
-        if (root.packageName?.toString() != old.packageName) return null
-        return nodes(root) { it.isVisibleToUser && label(it) == old.text }
-            .map { n -> Rect().also { n.getBoundsInScreen(it) } }
-            .minByOrNull { r -> kotlin.math.abs(r.top - old.bounds.top) + kotlin.math.abs(r.left - old.bounds.left) }
-            ?.let { Target(old.text, it, old.packageName) }
-    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
 
     override fun onInterrupt() {}
 

@@ -1,6 +1,6 @@
 # Claude Phone for Android
 
-A native Kotlin app with the design from the top of `PLAN.md`. A Quick Settings tile switches the character on. It waits in the bottom-right corner over whatever app is open. Drag it onto a message or a sentence and it perches on top of it, outlines it, and opens a pill right there with the keyboard up. Type a request and the answer shows in a bubble under the pill, or the character does it in the app. The x closes the pill and the character walks back to its corner. The tile switches it off and it disappears.
+A native Kotlin app with the design from the top of `PLAN.md`. A Quick Settings tile switches the character on. It waits in the bottom-right corner over whatever app is open. Drag it onto a message or a sentence and it perches on top of it and opens a small pill there with the keyboard up. Type a request and the answer shows in a bubble under the pill, or the character does it in the app. The x closes the pill and the character walks back to its corner. The tile switches it off and it disappears.
 
 It has only been run in the Android emulator.
 
@@ -53,7 +53,7 @@ adb logcat -s PhoneUse
 All of it is in `app/src/main/java/dev/alara/phoneuse/`.
 
 - `Mascot.kt` draws the pixel character from `App/Character/Mascot.swift`: same grid, colours, bob, blink, walk, wave and hop. While you drag it, or while it walks home, its legs walk. With the pill open it raises an arm.
-- `CharacterController.kt` owns the windows: the character, the outline over what it is on, and the pill with its bubble. It handles the drag, the drop, the walk home and where the pill goes. The pill sits under the target when there is room above the keyboard, and above the character otherwise. When the app underneath moves things (the keyboard opening, a new message arriving, a scroll), the character, outline and pill follow the target.
+- `CharacterController.kt` owns the windows: the character and the pill with its bubble. It handles the drag, the drop, the walk home and where the pill goes. The pill opens at the character's feet, or higher when the keyboard would cover it or the bubble under it, and it stays in that spot until it closes.
 - `Hands.kt` is the accessibility service. On a drop it finds the smallest node with text under the character's body and reads its text and bounds. It carries out the actions: typing into the app's field with `ACTION_SET_TEXT`, pressing the send button, tapping a control by its label, scrolling, back, home, opening an app and copying to the clipboard. Node actions come first, and `dispatchGesture` taps and swipes are the fallback.
 - `Brain.kt` is the interface between the pill and whatever answers. A `Request` carries your words, the target text and bounds, and every piece of text on screen with its bounds. A `Reply` is something to say plus a list of `Action`s. `ScriptedBrain.kt` is the scripted version.
 - `CharacterTile.kt` is the Quick Settings tile. It opens the setup screen if neither permission is granted.
@@ -89,7 +89,7 @@ With a local model the Claude branding comes off, as `CLAUDE.md` says.
 Pixel-sized emulator, Android 16 (API 36), Google Messages, Chrome and Settings, driven with `adb shell input`:
 
 - The tile switches the character on (it appears in the corner over Messages) and off (it disappears).
-- Dragging it onto "Can you grab the cake on your way over?" picks up that message's text and bounds. The character perches on the message, the message is outlined, and the pill opens under it with the message in its hint and the keyboard up.
+- Dragging it onto "Can you grab the cake on your way over?" picks up that message's text and bounds. The character perches on the message and the pill opens with the message in its hint and the keyboard up.
 - "what does this say" answers in the bubble.
 - "reply to this" types "Sure, I'll take care of it." into Messages' field, and "send it" sends it.
 - "copy this" puts the message on the clipboard. Android's own copy preview appears, and the keyboard offers it to paste.
