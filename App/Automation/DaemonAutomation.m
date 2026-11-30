@@ -34,6 +34,7 @@
 - (void)requestElementAtPoint:(CGPoint)point reply:(void (^)(id, NSError *))reply;
 - (void)_XCT_requestBundleIDForPID:(int)pid reply:(void (^)(NSString *, NSError *))reply;
 - (void)loadAccessibilityWithTimeout:(double)timeout reply:(void (^)(BOOL, NSError *))reply;
+- (void)setImplicitEventConfirmationIntervalForCurrentContextWithoutSideEffects:(double)interval;
 + (id)sharedDevice;
 - (id)accessibilityInterface;
 - (NSDictionary *)defaultParameters;
@@ -74,8 +75,14 @@ static id DecodeObjectOfClasses(id self, SEL _cmd, NSSet *classes, NSString *key
 static void AllowArraysInSnapshotValues(void) {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        Method method = class_getInstanceMethod(NSClassFromString(@"NSXPCDecoder"), @selector(decodeObjectOfClasses:forKey:));
-        if (method) OriginalDecodeObjectOfClasses = method_setImplementation(method, (IMP)DecodeObjectOfClasses);
+        Class decoder = NSClassFromString(@"NSXPCDecoder");
+        SEL selector = @selector(decodeObjectOfClasses:forKey:);
+        Method method = class_getInstanceMethod(decoder, selector);
+        if (!method) return;
+        OriginalDecodeObjectOfClasses = method_getImplementation(method);
+        if (!class_addMethod(decoder, selector, (IMP)DecodeObjectOfClasses, method_getTypeEncoding(method))) {
+            method_setImplementation(method, (IMP)DecodeObjectOfClasses);
+        }
     });
 }
 
@@ -118,6 +125,11 @@ static NSError *AutomationError(NSString *text) {
     @try {
         id session = [sessionClass sharedSession];
         log([NSString stringWithFormat:@"shared session %@", session]);
+        // The daemon holds each event's reply until the app confirms its touches ended, or for
+        // this many seconds. Apps outside a test run never confirm, so the wait is kept short.
+        if ([session respondsToSelector:@selector(setImplicitEventConfirmationIntervalForCurrentContextWithoutSideEffects:)]) {
+            [session setImplicitEventConfirmationIntervalForCurrentContextWithoutSideEffects:0.1];
+        }
         return session;
     } @catch (NSException *exception) {
         log([NSString stringWithFormat:@"shared session threw %@: %@", exception.name, exception.reason]);

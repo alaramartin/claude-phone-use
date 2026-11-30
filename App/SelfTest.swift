@@ -344,7 +344,27 @@ enum SelfTest {
         say("done")
     }
 
+    /// Runs the agent with the scripted brain on `PHONEUSE_AGENT_GOAL`, which by default stays
+    /// in this app and the home screen page.
+    static func agent() async {
+        await MainActor.run { KeepAwake.shared.setOn(true) }
+        let goal = ProcessInfo.processInfo.environment["PHONEUSE_AGENT_GOAL"]
+            ?? "go home then open Claude Phone then scroll down then scroll up then tap Try the card"
+        say("agent goal: \(goal)")
+        let started = Date()
+        let steps = await Agent().run(goal: goal, brain: ScriptedBrain()) { step in
+            let timing = String(format: " [read %.2f s, act %.2f s]", step.readSeconds, step.actSeconds)
+            say("agent on \(step.screen.bundleID) (\(step.screen.visible.count) shown): \(step.action)" + timing + (step.error.map { ", failed: \($0)" } ?? ""))
+        }
+        say("agent finished in \(String(format: "%.1f", Date().timeIntervalSince(started))) s with \(steps.count) steps: \(steps.last?.action.description ?? "nothing")")
+        say("done")
+    }
+
     static func run() async {
+        if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "agent" {
+            await agent()
+            return
+        }
         if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "probe" {
             await probe()
             return

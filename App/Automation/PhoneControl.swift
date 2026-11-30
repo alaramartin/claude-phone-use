@@ -92,10 +92,15 @@ actor PhoneControl {
         try await Self.wait("typing", seconds: 15 + Double(text.count) / 10) { DaemonAutomation.type(session, text: text, completion: Self.done($0)) }
     }
 
-    /// 1 home, 2 volume up, 3 volume down.
+    /// 1 home, 2 volume up, 3 volume down. The daemon presses at once but holds its reply for
+    /// 5 s waiting for a confirmation apps never send, so no reply within a second counts as done.
     func press(_ button: Int) async throws {
         let session = try await start()
-        try await Self.wait("button") { DaemonAutomation.press(session, button: button, completion: Self.done($0)) }
+        do {
+            try await Self.wait("button", seconds: 1) { DaemonAutomation.press(session, button: button, completion: Self.done($0)) }
+        } catch PhoneControlError.timedOut {
+            return
+        }
     }
 
     func open(_ bundleID: String) async throws {
