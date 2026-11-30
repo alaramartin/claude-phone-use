@@ -1,7 +1,7 @@
 import React from "react";
 
 /** iPhone 16 Pro: a 402 x 874 pt screen with 55 pt corners, black bezel and a titanium edge. */
-export const IPhone: React.FC<{ children: React.ReactNode; dark?: boolean; actionPress?: number; finger?: number }> = ({ children, dark, actionPress = 0, finger = 0 }) => {
+export const IPhone: React.FC<{ children: React.ReactNode; dark?: boolean }> = ({ children, dark }) => {
   const W = 402, H = 874, bezel = 11, edge = 3.5;
   return (
     <div
@@ -28,7 +28,7 @@ export const IPhone: React.FC<{ children: React.ReactNode; dark?: boolean; actio
           key={i}
           style={{
             position: "absolute",
-            [b.side]: -3 + (i === 0 ? actionPress * 2 : 0),
+            [b.side]: -3,
             top: b.top,
             width: 4,
             height: b.h,
@@ -37,21 +37,6 @@ export const IPhone: React.FC<{ children: React.ReactNode; dark?: boolean; actio
           }}
         />
       ))}
-      {finger > 0.001 && (
-        <div
-          style={{
-            position: "absolute",
-            left: -34 + actionPress * 4,
-            top: 165 - 22,
-            width: 44,
-            height: 44,
-            borderRadius: 22,
-            background: "rgba(40,38,34,0.22)",
-            border: "1.5px solid rgba(255,255,255,0.7)",
-            opacity: finger,
-          }}
-        />
-      )}
       <div style={{ width: "100%", height: "100%", borderRadius: 55 + bezel, background: "#0b0b0c", padding: bezel }}>
         <div style={{ position: "relative", width: W, height: H, borderRadius: 55, overflow: "hidden", background: "#fff" }}>
           {children}

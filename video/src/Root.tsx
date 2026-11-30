@@ -9,6 +9,8 @@ const LOOK_LIST: Look[] = ["paper", "dark", "clay"];
 
 export const Root: React.FC = () => (
   <>
+    <Composition id="claude-phone-ios" component={IOSDemo} defaultProps={{ look: "paper" as Look }} durationInFrames={Math.round(IOS_SECONDS * FPS)} fps={FPS} width={1920} height={1080} />
+    <Composition id="claude-phone-android" component={AndroidDemo} defaultProps={{ look: "paper" as Look }} durationInFrames={Math.round(ANDROID_SECONDS * FPS)} fps={FPS} width={1920} height={1080} />
     {LOOK_LIST.map((look) => (
       <Composition key={look} id={`ios-${look}`} component={IOSDemo} defaultProps={{ look }} durationInFrames={Math.round(IOS_SECONDS * FPS)} fps={FPS} width={1920} height={1080} />
     ))}

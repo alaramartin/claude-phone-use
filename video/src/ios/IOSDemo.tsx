@@ -4,19 +4,21 @@ import { FPS, mix, ramp, settle, Touch, typed } from "../lib";
 import { IPhone } from "../Phones";
 import { Cue, keyCues, Look, LOOKS, Outro, Sounds, Stage } from "../Stage";
 import { Banner, Card, Entry, HomeScreen, Keyboard, SETTINGS_ICON, SF, StatusBar, W, H } from "./Parts";
-import { BATTERY_HEALTH_ROW_Y, BATTERY_ROW_Y, BatteryHealthPage, BatteryPage, SettingsHome } from "./Settings";
+import { BatteryHealthPage, BatteryPage, SettingsHome } from "./Settings";
+import { ASK_CONTROL, ControlCenter } from "./ControlCenter";
 
 const QUESTION = "how do i check my battery health";
 const ANSWER = "Open Settings, then Battery, then Battery Health. It shows how much charge your battery holds compared with when it was new.";
 const STEPS = ["Open Settings", "Tap Battery", "Tap Battery Health"];
 
 export const T = {
-  action: 0.8,
-  banner: 1.05,
-  bannerTap: 1.75,
-  open: 1.95,
-  type: 2.55,
-  cps: 24,
+  swipe: 0.55,
+  ccTap: 1.3,
+  banner: 1.8,
+  bannerTap: 2.45,
+  open: 2.65,
+  type: 3.2,
+  cps: 28,
   send: 0,
   answer: 0,
   buttons: 0,
@@ -34,16 +36,16 @@ export const T = {
 T.send = T.type + QUESTION.length / T.cps + 0.25;
 T.answer = T.send + 0.35;
 T.buttons = T.answer + 0.85;
-T.doIt = T.buttons + 1.3;
+T.doIt = T.buttons + 1.15;
 T.steps = T.doIt + 0.25;
-T.dismiss = T.steps + 1.05;
+T.dismiss = T.steps + 0.9;
 T.settings = T.dismiss + 0.35;
-T.batteryTap = T.settings + 0.95;
+T.batteryTap = T.settings + 0.85;
 T.batteryPush = T.batteryTap + 0.18;
-T.healthTap = T.batteryPush + 0.95;
+T.healthTap = T.batteryPush + 0.85;
 T.healthPush = T.healthTap + 0.18;
-T.outro = T.healthPush + 1.9;
-T.end = T.outro + 1.9;
+T.outro = T.healthPush + 1.7;
+T.end = T.outro + 1.7;
 
 export const IOS_SECONDS = T.end;
 
@@ -96,6 +98,11 @@ export const IOSScreen: React.FC<{ t: number }> = ({ t }) => {
   }
   if (t >= T.send - 0.05 && t < T.send + 0.1) down = "\n";
 
+  // Control Center: pulled down from the top right, closed by the shortcut.
+  const swipeP = ramp(t, T.swipe, T.swipe + 0.4, (x) => 1 - (1 - x) * (1 - x));
+  const cc = swipeP * (1 - settle(t, T.ccTap + 0.15, 0.3));
+  const blur = Math.max(cc, dim);
+
   // Settings opens from its icon.
   const zoom = settle(t, T.settings, 0.5);
   const rect = {
@@ -107,9 +114,22 @@ export const IOSScreen: React.FC<{ t: number }> = ({ t }) => {
 
   return (
     <div style={{ position: "absolute", inset: 0, fontFamily: SF }}>
-      <HomeScreen />
+      <div style={{ position: "absolute", inset: 0, filter: blur > 0.01 ? `blur(${blur * 16}px)` : undefined, transform: blur > 0.01 ? `scale(${1 + 0.04 * blur})` : undefined }}>
+        <HomeScreen />
+      </div>
       {zoom < 0.6 && <StatusBar light />}
-      {dim > 0 && <div style={{ position: "absolute", inset: 0, background: `rgba(0,0,0,${0.2 * dim})`, zIndex: 20 }} />}
+      {dim > 0 && <div style={{ position: "absolute", inset: 0, background: `rgba(0,0,0,${0.18 * dim})`, zIndex: 20 }} />}
+      {cc > 0 && (
+        <div style={{ position: "absolute", inset: 0, zIndex: 25, background: `rgba(30,28,26,${0.5 * cc})` }}>
+          <div style={{ position: "absolute", inset: 0, opacity: cc, transform: `scale(${mix(0.9, 1, cc)})`, transformOrigin: "85% 0" }}>
+            <ControlCenter pressed={press(t, T.ccTap)} />
+          </div>
+        </div>
+      )}
+      <div style={{ position: "absolute", inset: 0, zIndex: 60 }}>
+        <Touch x={mix(350, 344, swipeP)} y={mix(16, 236, swipeP)} on={ramp(t, T.swipe - 0.12, T.swipe) * (1 - ramp(t, T.swipe + 0.38, T.swipe + 0.52))} />
+        <Touch x={ASK_CONTROL.x} y={ASK_CONTROL.y} on={ramp(t, T.ccTap - 0.15, T.ccTap) * (1 - ramp(t, T.ccTap + 0.15, T.ccTap + 0.3))} />
+      </div>
 
       {bannerIn > 0 && opened < 1 && (
         <div style={{ position: "absolute", left: 0, top: mix(-90, 56, bannerIn), zIndex: 30, opacity: 1 - opened, transform: `scale(${1 - 0.03 * press(t, T.bannerTap + 0.1)})` }}>
@@ -185,7 +205,7 @@ const DoItTouch: React.FC<{ t: number }> = ({ t }) => (
 );
 
 export const iosCues = (): Cue[] => [
-  { t: T.action, src: "tap", vol: 0.22 },
+  { t: T.ccTap, src: "tap" },
   { t: T.bannerTap, src: "tap" },
   ...keyCues(QUESTION, T.type, T.cps),
   { t: T.send, src: "key" },
@@ -198,11 +218,9 @@ export const iosCues = (): Cue[] => [
 export const IOSDemo: React.FC<{ look: Look; at?: number }> = ({ look, at }) => {
   const frame = useCurrentFrame();
   const t = at ?? frame / FPS;
-  const actionPress = ramp(t, T.action - 0.08, T.action) * (1 - ramp(t, T.action + 0.12, T.action + 0.3));
-  const finger = ramp(t, T.action - 0.3, T.action - 0.1) * (1 - ramp(t, T.action + 0.25, T.action + 0.45));
   return (
     <Stage look={look}>
-      <IPhone dark={LOOKS[look].dark} actionPress={actionPress} finger={finger}>
+      <IPhone dark={LOOKS[look].dark}>
         <IOSScreen t={t} />
       </IPhone>
       {at === undefined && <Sounds cues={iosCues()} />}
