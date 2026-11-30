@@ -35,6 +35,7 @@
 - (void)_XCT_requestBundleIDForPID:(int)pid reply:(void (^)(NSString *, NSError *))reply;
 - (void)loadAccessibilityWithTimeout:(double)timeout reply:(void (^)(BOOL, NSError *))reply;
 - (void)setImplicitEventConfirmationIntervalForCurrentContextWithoutSideEffects:(double)interval;
+- (void)setAXTimeout:(double)timeout reply:(void (^)(long long))reply;
 + (id)sharedDevice;
 - (id)accessibilityInterface;
 - (NSDictionary *)defaultParameters;
@@ -275,10 +276,10 @@ static void Flatten(id snapshot, NSInteger depth, NSMutableArray<NSDictionary *>
     for (id child in children) Flatten(child, depth + 1, out);
 }
 
-+ (void)elements:(id)session pid:(int)pid completion:(void (^)(NSArray<NSDictionary *> *, NSError *))completion {
++ (void)elements:(id)session pid:(int)pid depth:(NSInteger)depth completion:(void (^)(NSArray<NSDictionary *> *, NSError *))completion {
     @try {
         id element = [NSClassFromString(@"XCAccessibilityElement") elementWithProcessIdentifier:pid];
-        NSDictionary *parameters = @{@"maxDepth": @(80), @"maxChildren": @(INT_MAX), @"maxArrayCount": @(INT_MAX),
+        NSDictionary *parameters = @{@"maxDepth": @(depth), @"maxChildren": @(INT_MAX), @"maxArrayCount": @(INT_MAX),
                                      @"traverseFromParentsToChildren": @YES};
         [session requestSnapshotForElement:element attributes:SnapshotAttributes() parameters:parameters reply:^(id result, NSError *error) {
             id root = SafeValue(result, @selector(rootElementSnapshot)) ?: ([result respondsToSelector:@selector(children)] ? result : nil);
@@ -375,6 +376,14 @@ static id LogException(id exception) {
         }];
     } @catch (NSException *exception) {
         completion(AutomationError([NSString stringWithFormat:@"%@: %@", exception.name, exception.reason]));
+    }
+}
+
++ (void)setAccessibilityTimeout:(id)session seconds:(double)seconds completion:(void (^)(long long))completion {
+    @try {
+        [session setAXTimeout:seconds reply:^(long long result) { completion(result); }];
+    } @catch (NSException *exception) {
+        completion(-1);
     }
 }
 

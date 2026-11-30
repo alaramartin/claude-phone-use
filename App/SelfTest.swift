@@ -356,11 +356,38 @@ enum SelfTest {
             let timing = String(format: " [read %.2f s, act %.2f s]", step.readSeconds, step.actSeconds)
             say("agent on \(step.screen.bundleID) (\(step.screen.visible.count) shown): \(step.action)" + timing + (step.error.map { ", failed: \($0)" } ?? ""))
         }
+        for line in await PhoneControl.shared.log where line.hasPrefix("read pid") || line.hasPrefix("accessibility") { say("agent " + line) }
         say("agent finished in \(String(format: "%.1f", Date().timeIntervalSince(started))) s with \(steps.count) steps: \(steps.last?.action.description ?? "nothing")")
         say("done")
     }
 
+    /// Presses Home and saves a screenshot of the home screen as home-shot.png.
+    static func homeShot() async {
+        await MainActor.run { KeepAwake.shared.setOn(true) }
+        do {
+            try await PhoneControl.shared.press(1)
+            try? await Task.sleep(for: .seconds(1.5))
+            if let swipe = ProcessInfo.processInfo.environment["PHONEUSE_HOMESHOT_SWIPE"] {
+                let size = await MainActor.run { UIScreen.main.bounds.size }
+                let left = CGPoint(x: size.width * 0.15, y: size.height * 0.5), right = CGPoint(x: size.width * 0.85, y: size.height * 0.5)
+                try await PhoneControl.shared.swipe(from: swipe == "right" ? left : right, to: swipe == "right" ? right : left)
+                try? await Task.sleep(for: .seconds(1.5))
+            }
+            let png = try await PhoneControl.shared.screenshot()
+            let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            try png.write(to: docs.appendingPathComponent("home-shot.png"))
+            say("home shot: \(png.count) bytes")
+        } catch {
+            say("home shot: \(error)")
+        }
+        say("done")
+    }
+
     static func run() async {
+        if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "homeshot" {
+            await homeShot()
+            return
+        }
         if ProcessInfo.processInfo.environment["PHONEUSE_SELFTEST_ONLY"] == "agent" {
             await agent()
             return

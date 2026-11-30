@@ -229,6 +229,9 @@ struct ScriptedBrain: AgentBrain {
             return .tap(icon.center, what: "the \(icon.label ?? name) icon")
         }
         let pages = tries.filter { if case .swipe = $0.action { return true } else { return false } }.count
+        if screen.find("App Library").contains(where: { $0.typeName == "searchfield" || $0.typeName == "textfield" }) {
+            return .fail("no \(name) icon on the home screen pages or in the App Library")
+        }
         if pages < 8 {
             return .swipe(from: CGPoint(x: size.width * 0.85, y: size.height * 0.5), to: CGPoint(x: size.width * 0.15, y: size.height * 0.5), what: "to the next home screen page")
         }

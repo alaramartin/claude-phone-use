@@ -133,15 +133,26 @@ actor PhoneControl {
         return (pid, bundleID)
     }
 
-    /// The accessibility tree of the app with this process identifier.
+    /// The accessibility tree of the app with this process identifier. A screen too big to read
+    /// in one go, such as the App Library, is read again less deeply.
     func elements(pid: Int32) async throws -> [ScreenElement] {
         let session = try await start()
-        let nodes: [[String: Any]] = try await Self.wait("reading the screen", seconds: 30) { finish in
-            DaemonAutomation.elements(session, pid: pid) { nodes, error in
-                if let nodes { finish(.success(nodes)) } else { finish(.failure(error ?? PhoneControlError.failed("no elements"))) }
+        var lastError: Error = PhoneControlError.failed("no elements")
+        for depth in [60, 9] {
+            do {
+                let nodes: [[String: Any]] = try await Self.wait("reading the screen", seconds: 30) { finish in
+                    DaemonAutomation.elements(session, pid: pid, depth: depth) { nodes, error in
+                        if let nodes { finish(.success(nodes)) } else { finish(.failure(error ?? PhoneControlError.failed("no elements"))) }
+                    }
+                }
+                if depth != 60 { note("read pid \(pid) at depth \(depth) after: \(lastError)") }
+                return nodes.map(ScreenElement.init)
+            } catch {
+                lastError = error
+                guard "\(error)".contains("Timeout") || "\(error)".contains("time limit") else { throw error }
             }
         }
-        return nodes.map(ScreenElement.init)
+        throw lastError
     }
 
     /// The app in front and everything on its screen.
